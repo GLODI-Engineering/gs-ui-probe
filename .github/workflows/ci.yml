@@ -101,16 +101,16 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
-      - name: download chromium
-        if: steps.browser-cache.outputs.cache-hit != 'true'
+      # Unconditional, and not split into "download on a miss, apt-only on a
+      # hit". `playwright install` is a no-op for a browser already in the
+      # cache, so the expensive half is skipped on a hit anyway, while
+      # `--with-deps` still installs the apt libraries the browser links
+      # against — those live outside the cached path, so a restored browser
+      # fails to launch without them. One step that runs every time is also
+      # one step that is exercised every time: a conditional branch taken only
+      # on a cache hit is a branch no pull request ever tests.
+      - name: install chromium, and the system libraries it needs
         run: pnpm exec playwright install --with-deps chromium
-
-      # A cache hit restores the browser but not the system libraries it links
-      # against: those are installed with apt, outside the cached path, so a
-      # restored browser still fails to launch without this.
-      - name: install the browser's system libraries
-        if: steps.browser-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps chromium
 
       - name: browser test
         run: pnpm test:browser
