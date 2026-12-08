@@ -11,8 +11,10 @@ export {
   anchorPoint,
   describeTarget,
   distance,
+  isAimableBox,
   isPoint,
   resolveTarget,
+  TargetHasNoAreaError,
   TargetNotVisibleError,
 } from "./geometry.js";
 export type {

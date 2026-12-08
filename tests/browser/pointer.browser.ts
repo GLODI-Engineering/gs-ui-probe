@@ -7,7 +7,13 @@
  */
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { Probe, anchorPoint } from "../../src/index.js";
+import {
+  Probe,
+  TargetHasNoAreaError,
+  TargetNotVisibleError,
+  anchorPoint,
+  resolveTarget,
+} from "../../src/index.js";
 import type { PageLike } from "../../src/index.js";
 import { clearEvents, loggedEvents, openFixture, sequence, strokes } from "./fixture.js";
 
@@ -296,4 +302,121 @@ test("aiming at an element with no bounding box fails before any event", async (
   // `boundingBox()` rather than the fake being told to.
   await expect(probe.click(page.locator("#hidden-box"))).rejects.toThrow(/no bounding box/);
   expect(await loggedEvents(page)).toEqual([]);
+});
+
+/**
+ * The rest of this file is about aiming at something that cannot be hit.
+ *
+ * It lives in the browser half because the fake cannot reach it: a fake is
+ * told what box to report, so a test against it proves only that the
+ * library believes its own arithmetic. The reason a 0 x 0 element was
+ * clicked through for as long as it was is that only Chromium will say that
+ * it hands out a box for one — and that the click then lands on the parent.
+ */
+
+test("a zero-size target is refused, and the page receives nothing", async ({ page }) => {
+  const probe = probeFor(page);
+  const zero = page.locator("#zero-box");
+
+  // First: the premise. Chromium reports a real box for a 0 x 0 element, so
+  // a null-box check cannot see this and the refusal has to be ours. If this
+  // assertion ever fails the test below is passing for the wrong reason.
+  const box = await zero.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box).toMatchObject({ width: 0, height: 0 });
+
+  await clearEvents(page);
+  await expect(probe.click(zero)).rejects.toThrow(/zero size \(0 x 0\)/);
+
+  // The assertion this issue exists for. Before the fix, this click landed
+  // on `#row` and `probe.click` returned normally: the probe reported
+  // success for hitting a different element.
+  expect(await loggedEvents(page)).toEqual([]);
+
+  // Not one mousemove either: the refusal happens while resolving, before
+  // the pointer travels.
+  await clearEvents(page);
+  await expect(probe.moveTo(zero)).rejects.toThrow(/zero size/);
+  expect(await loggedEvents(page)).toEqual([]);
+
+  // And this is what it was refusing to do, done by hand: aim at the centre
+  // of the box Chromium reported, and click there. The event arrives on
+  // `#column`, the parent — a different element from the one asked for, with
+  // nothing in the result to say so. Kept as an assertion rather than a
+  // comment because it is the whole justification for the refusal, and if a
+  // browser ever starts delivering this click to the element itself, this
+  // line is where that shows up.
+  const aim = anchorPoint(box!, "center");
+  await clearEvents(page);
+  await page.mouse.move(aim.x, aim.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  const [strayClick] = (await loggedEvents(page)).filter((event) => event.type === "click");
+  expect(strayClick?.target).toBe("column");
+});
+
+test("a zero-size box and a missing box are different errors", async ({ page }) => {
+  // `resolveTarget` rather than an action, because an action's error is the
+  // trace's wrapper. These are the errors the library actually raises.
+  const noArea = await resolveTarget(page.locator("#zero-box")).catch((error: unknown) => error);
+  const noBox = await resolveTarget(page.locator("#hidden-box")).catch((error: unknown) => error);
+
+  // Different names and different messages, because they want different
+  // fixes: one is "it is not rendered", the other is "it is rendered, with
+  // no area". Both are an unaimable target, so both answer to
+  // `TargetNotVisibleError` for a caller who only wants to know that aiming
+  // failed.
+  expect(noArea).toBeInstanceOf(TargetHasNoAreaError);
+  expect(noArea).toBeInstanceOf(TargetNotVisibleError);
+  expect(noBox).toBeInstanceOf(TargetNotVisibleError);
+  expect(noBox).not.toBeInstanceOf(TargetHasNoAreaError);
+  expect((noArea as Error).message).toMatch(/zero size/);
+  expect((noBox as Error).message).toMatch(/no bounding box/);
+  // And the message no longer offers a cause it never checked.
+  expect((noBox as Error).message).not.toMatch(/zero size/);
+});
+
+test("zero in one dimension, or by transform, is refused the same way", async ({ page }) => {
+  const probe = probeFor(page);
+
+  // A box with a side is still a box with no area. A browser lays all three
+  // of these out and reports them; none of them can receive a click.
+  const cases = [
+    { id: "#thin-box", box: { width: 0, height: 50 } },
+    { id: "#flat-box", box: { width: 50, height: 0 } },
+    // Laid out at 40 x 40 and scaled away: nothing special to detect, the
+    // reported box is already 0 x 0.
+    { id: "#scaled-box", box: { width: 0, height: 0 } },
+  ];
+
+  for (const { id, box } of cases) {
+    const locator = page.locator(id);
+    expect(await locator.boundingBox(), id).toMatchObject(box);
+
+    await clearEvents(page);
+    await expect(probe.click(locator), id).rejects.toThrow(/zero size/);
+    expect(await loggedEvents(page), id).toEqual([]);
+  }
+});
+
+test("a sub-pixel target is not refused, and the click lands on it", async ({ page }) => {
+  const probe = probeFor(page);
+  const sliver = page.locator("#sliver-box");
+
+  // 0.4px in the stylesheet, snapped by the device pixel ratio to something
+  // under 1 — the case a size threshold any larger than zero would wrongly
+  // refuse.
+  const box = await sliver.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box?.width).toBeGreaterThan(0);
+  expect(box?.width).toBeLessThan(1);
+
+  await clearEvents(page);
+  await probe.click(sliver);
+
+  // This is why the rule is "zero", not "small": the fractional coordinate
+  // at the centre of a sub-pixel box is inside it, and Chromium delivers the
+  // click to it. Refusing this would refuse an action that works.
+  const [click] = (await loggedEvents(page)).filter((event) => event.type === "click");
+  expect(click?.target).toBe("sliver-box");
 });

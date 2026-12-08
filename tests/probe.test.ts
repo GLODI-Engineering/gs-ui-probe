@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  TargetHasNoAreaError,
+  TargetNotVisibleError,
+  isAimableBox,
+  resolveTarget,
+} from "../src/geometry.js";
 import { Probe } from "../src/probe.js";
 import { FakePage, fakeElement, missingElement } from "./fake-page.js";
 
@@ -53,6 +59,105 @@ describe("aiming", () => {
     await expect(probeOn(page).click(missingElement())).rejects.toThrow(
       expect.objectContaining({ message: expect.stringContaining("not visible") }),
     );
+  });
+});
+
+/**
+ * A box with no area, which a browser hands out for `width: 0`, for
+ * `height: 0`, and for an element scaled away by a transform.
+ *
+ * The browser suite owns the part that matters — that such a click used to
+ * land on the parent and report success, and now does not happen at all.
+ * These are the edges of the rule, where a fake is the better instrument
+ * because it can report a box no stylesheet would produce.
+ */
+describe("a target with no area", () => {
+  it("refuses a zero-size box instead of aiming at it", async () => {
+    const page = new FakePage();
+    await expect(
+      probeOn(page).click(fakeElement({ x: 100, y: 100, width: 0, height: 0 })),
+    ).rejects.toThrow(/zero size \(0 x 0\)/);
+    // Nothing was dispatched: not a move, not a press, not even a settle.
+    expect(page.events).toEqual([]);
+  });
+
+  it("refuses a box that is zero in one dimension only", async () => {
+    const page = new FakePage();
+    // A line has no area to hit, however long it is.
+    await expect(
+      probeOn(page).click(fakeElement({ x: 10, y: 10, width: 0, height: 50 })),
+    ).rejects.toThrow(/zero size \(0 x 50\)/);
+    await expect(
+      probeOn(page).click(fakeElement({ x: 10, y: 10, width: 50, height: 0 })),
+    ).rejects.toThrow(/zero size \(50 x 0\)/);
+    expect(page.events).toEqual([]);
+  });
+
+  it("refuses it through an anchor and an offset too", async () => {
+    const page = new FakePage();
+    // Deliberate: an offset does not excuse the target, or the same element
+    // would throw or not depending on a number added afterwards. A caller
+    // who means "20 px right of this marker" says so with a function target.
+    await expect(
+      probeOn(page).click({
+        element: fakeElement({ x: 10, y: 10, width: 0, height: 0 }),
+        anchor: "topLeft",
+        offset: { x: 20 },
+        as: "marker",
+      }),
+    ).rejects.toThrow(/Cannot aim at marker: it has zero size/);
+    expect(page.events).toEqual([]);
+  });
+
+  it("still aims at a sub-pixel box, which is not zero size", async () => {
+    const page = new FakePage();
+    // The browser suite proves a click here reaches the element. Refusing
+    // anything merely small would refuse an action that works.
+    await probeOn(page).click(fakeElement({ x: 10, y: 20, width: 0.4, height: 0.4 }));
+    expect(page.moves().at(-1)).toEqual({ x: 10.2, y: 20.2 });
+  });
+
+  it("refuses a box that is negative or not finite", async () => {
+    const page = new FakePage();
+    // No browser reports these; a hand-written `HasBoundingBox` can, and
+    // the midpoint of such a box is a coordinate nobody should be clicking.
+    await expect(
+      probeOn(page).click(fakeElement({ x: 0, y: 0, width: -10, height: 10 })),
+    ).rejects.toThrow(/negative side/);
+    await expect(
+      probeOn(page).click(fakeElement({ x: 0, y: 0, width: Number.NaN, height: 10 })),
+    ).rejects.toThrow(/not a finite rectangle/);
+    await expect(
+      probeOn(page).click(fakeElement({ x: 0, y: 0, width: Number.POSITIVE_INFINITY, height: 10 })),
+    ).rejects.toThrow(/not a finite rectangle/);
+    expect(page.events).toEqual([]);
+  });
+
+  it("answers the same question without throwing, via isAimableBox", async () => {
+    // So a caller whose target may legitimately have no area can ask first
+    // rather than catch.
+    expect(isAimableBox({ x: 0, y: 0, width: 1, height: 1 })).toBe(true);
+    expect(isAimableBox({ x: 0, y: 0, width: 0.4, height: 20 })).toBe(true);
+    expect(isAimableBox({ x: 0, y: 0, width: 0, height: 20 })).toBe(false);
+    expect(isAimableBox({ x: 0, y: 0, width: 20, height: 0 })).toBe(false);
+    expect(isAimableBox({ x: 0, y: 0, width: -1, height: 20 })).toBe(false);
+    expect(isAimableBox({ x: 0, y: 0, width: Number.NaN, height: 20 })).toBe(false);
+  });
+
+  it("is a different error from a target with no box at all", async () => {
+    const noArea = await resolveTarget(fakeElement({ x: 0, y: 0, width: 0, height: 9 })).catch(
+      (error: unknown) => error,
+    );
+    const noBox = await resolveTarget(missingElement()).catch((error: unknown) => error);
+
+    // Different faults, different fixes, so different names — and both are
+    // an unaimable target, so both answer to `TargetNotVisibleError`.
+    expect(noArea).toBeInstanceOf(TargetHasNoAreaError);
+    expect(noArea).toBeInstanceOf(TargetNotVisibleError);
+    expect((noArea as TargetHasNoAreaError).name).toBe("TargetHasNoAreaError");
+    expect((noArea as TargetHasNoAreaError).box).toEqual({ x: 0, y: 0, width: 0, height: 9 });
+    expect(noBox).not.toBeInstanceOf(TargetHasNoAreaError);
+    expect((noBox as Error).name).toBe("TargetNotVisibleError");
   });
 });
 

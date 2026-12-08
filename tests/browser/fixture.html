@@ -42,9 +42,41 @@
         width: 50px;
         height: 50px;
       }
+      /*
+        The zero-size family. Chromium reports a real box for every one of
+        these — `{x, y, 0, 50}` and the like, not null — which is why a
+        library that only checks for a null box aims at them and clicks
+        through to whatever is painted underneath. Each is here so the
+        browser suite can prove the probe now refuses it.
+      */
       #zero-box {
         width: 0;
         height: 0;
+      }
+      #thin-box {
+        width: 0;
+        height: 50px;
+      }
+      #flat-box {
+        width: 50px;
+        height: 0;
+      }
+      /* Laid out at 40 x 40, reported as 0 x 0: no separate rule needed. */
+      #scaled-box {
+        width: 40px;
+        height: 40px;
+        transform: scale(0);
+      }
+      /*
+        The other side of the rule: a sub-pixel box is NOT zero size, and a
+        click at the centre of it really does arrive on it. Refusing this
+        one would refuse an action that works, so the suite asserts it still
+        happens.
+      */
+      #sliver-box {
+        width: 0.4px;
+        height: 20px;
+        background: #c33;
       }
       #log {
         position: fixed;
@@ -68,10 +100,16 @@
         drag across it can only be expressed as coordinates.
       -->
       <canvas id="canvas" width="400" height="260"></canvas>
-      <div>
+      <!-- Named, because the zero-size tests assert which element a click
+           aimed at a 0 x 0 child actually reaches. -->
+      <div id="column">
         <input id="text-input" type="text" />
         <div id="hidden-box"></div>
         <div id="zero-box"></div>
+        <div id="thin-box"></div>
+        <div id="flat-box"></div>
+        <div id="scaled-box"></div>
+        <div id="sliver-box"></div>
       </div>
     </div>
 

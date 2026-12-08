@@ -22,8 +22,8 @@ Not on npm. The package is consumed straight from git — which is why `dist/` i
 so a tag is the version you pin:
 
 ```sh
-pnpm add git+https://github.com/GLODI-Engineering/gs-ui-probe#v0.2.2
-npm  install github:GLODI-Engineering/gs-ui-probe#v0.2.2
+pnpm add git+https://github.com/GLODI-Engineering/gs-ui-probe#v0.3.0
+npm  install github:GLODI-Engineering/gs-ui-probe#v0.3.0
 ```
 
 `@playwright/test` >= 1.40 is a **peer** dependency: `Probe` wraps a Playwright `Page` and
@@ -77,6 +77,45 @@ probe.click(async () => portTipOf("R1", "p"))          // worked out on the spot
 
 Anchors: `center` (default), `top`, `bottom`, `left`, `right`, `topLeft`,
 `topRight`, `bottomLeft`, `bottomRight`.
+
+### Targets it refuses
+
+An element target is checked before anything is dispatched, and two cases
+throw rather than aim:
+
+| the page reports | error | why |
+| --- | --- | --- |
+| no box at all — not attached, `display: none` | `TargetNotVisibleError` | there is no coordinate to aim at |
+| a box with a zero side | `TargetHasNoAreaError` | there is a coordinate, and it is not on the element |
+
+The second one is the sharper of the two, because a browser does report a box
+for a zero-size element — `{x: 588, y: 37, width: 0, height: 0}`, not null.
+Aiming at the centre of that box clicks whatever is painted underneath, so
+the action succeeds, the trace says it succeeded, and the assertion that
+fails is three steps later for no visible reason. Refusing is the only honest
+answer.
+
+**The rule is zero, not small.** Both sides of the box must be finite and
+strictly positive. So `width: 0`, `height: 0`, zero in one dimension only,
+and an element scaled away by `transform: scale(0)` are all refused — the
+last needs no special case, since the box a browser reports for it is already
+`0 x 0`. A **sub-pixel** box is not: `width: 0.4px` reports about `0.39` and a
+click at the centre of it genuinely arrives on the element, so refusing it
+would refuse an action that works. Zero is where the browser's own hit
+testing changes its answer, which is why the line is drawn there rather than
+at a threshold someone chose.
+
+Two consequences worth knowing:
+
+- An **offset does not excuse it**: `{ element, offset: { x: 20 } }` is
+  refused too, so that the same target does not throw or not depending on a
+  number added afterwards. To aim near a zero-size marker rather than on it,
+  use a function target that reads its box and returns the point you mean.
+- A **point or a function target is never checked**. Aiming where no element
+  is, is half of what this library is for.
+
+If a target of yours may legitimately have no area, ask instead of catching:
+`isAimableBox(await locator.boundingBox())`.
 
 ## Actions
 
@@ -171,8 +210,9 @@ what the probe did:
 Besides `Probe`, the package exports the pieces it is built from, so a caller can aim and
 measure without going through an action: `anchorPoint` and `resolveTarget` (where a target
 actually is), `pathBetween` with `easeInOutCubic` and `jitter` (the motion a drag would take),
-`distance`, `describeTarget`, `describeAction`, and `TargetNotVisibleError`, which is what a
-target that cannot be aimed at throws.
+`distance`, `describeTarget`, `describeAction`, `isAimableBox` (would this box be aimed at or
+refused?), and the two errors a target that cannot be aimed at throws —
+`TargetNotVisibleError` and `TargetHasNoAreaError`, which extends it.
 
 ## Testing it
 
@@ -180,8 +220,8 @@ Two suites, for two different questions.
 
 ```sh
 pnpm typecheck
-pnpm test            # 36 unit tests against a recording fake, no browser
-pnpm test:browser    # 16 tests driving a real Chromium
+pnpm test            # 43 unit tests against a recording fake, no browser
+pnpm test:browser    # 20 tests driving a real Chromium
 ```
 
 `PageLike` is the handful of methods this library actually uses, so a fake
@@ -199,7 +239,8 @@ held button, so a listener sees a drag and the canvas actually draws; that
 `doubleClick` coalesces into one `dblclick` with `detail: 2` while two
 separate clicks do not; that `press("Control+Z")` arrives as a `keydown` with
 `ctrlKey` set; that a `wheel` delta arrives as a `wheel` event rather than
-being swallowed.
+being swallowed; that a zero-size target is refused, and that the click it
+refuses really would have landed on the parent.
 
 The first run needs the browser:
 
