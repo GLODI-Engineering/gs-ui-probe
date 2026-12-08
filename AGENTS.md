@@ -63,7 +63,8 @@ is its own job, after the other three: it costs a ~200 MB Chromium download
 and there is no sense paying for it to confirm a typecheck that already
 failed.
 
-`pnpm test:browser` needs the browser Playwright's installed version pins:
+`pnpm test:browser` needs the browser revision that the installed
+`@playwright/test` pins, which is a one-off:
 
 ```bash
 pnpm exec playwright install chromium

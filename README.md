@@ -13,7 +13,7 @@ const probe = new Probe(page);
 
 await probe.click(page.getByRole("button", { name: "Run" }));
 await probe.drag(sourcePort, targetPort, { via: [{ x: 400, y: 200 }] });
-await probe.press("Control+Z");
+await probe.press("Control+z");
 ```
 
 ## Install
@@ -90,7 +90,7 @@ Anchors: `center` (default), `top`, `bottom`, `left`, `right`, `topLeft`,
 | `dragBy(from, dx, dy)` | |
 | `marquee(from, to)` | rubber-band |
 | `wheel(target, deltaY, deltaX?)` | |
-| `press("Control+Z")` or `press(["Escape", "Enter"])` | |
+| `press("Control+z")` or `press(["Escape", "Enter"])` | lower-case the letter of a chord, or see **Testing it** |
 | `type(text, {delayMs})` | |
 | `withModifiers(mods, fn)` | held for the duration, released even if `fn` throws |
 | `settle(ms?)` | |
@@ -147,7 +147,7 @@ const probe = new Probe(page, { onAction: (a) => console.log(describeAction(a)) 
 probe.trace.note("build the divider");
 await probe.click(addResistor);
 await probe.drag(sourcePort, targetPort);
-await probe.press("Control+S");
+await probe.press("Control+s");
 
 console.log(probe.trace.format());
 ```
@@ -157,7 +157,7 @@ what the probe did:
      0ms -- build the divider
      0ms    click (120, 80)
      1ms    drag (120, 80) -> (320, 80)
-     1ms    press Control+S
+     1ms    press Control+s
 ```
 
 | member | what it gives you |
