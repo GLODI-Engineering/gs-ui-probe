@@ -52,7 +52,7 @@ Run all four before pushing, never after:
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, strict, no ambient type packages
-pnpm test          # 43 unit tests against the PageLike fake, no browser
+pnpm test          # 47 unit tests against the PageLike fake, no browser
 pnpm test:browser  # 20 tests driving a real Chromium against a fixture page
 pnpm check-dist    # pnpm build, then: does dist/ match what is committed?
 ```
@@ -108,7 +108,7 @@ Then bump the tag in whatever depends on it.
 Two suites, and knowing which one a change belongs in is most of the
 discipline.
 
-**`tests/*.test.ts` — the fake, 43 tests, no browser.** They run against
+**`tests/*.test.ts` — the fake, 47 tests, no browser.** They run against
 `tests/fake-page.ts`, a recorder implementing the `PageLike` methods, and
 assert on the call stream it captures: how many moves a leg produced, where
 they landed, the easing, the anchor arithmetic, which modifiers were held and
@@ -145,6 +145,15 @@ Which suite a change needs:
   button or modifier state, click counts, where a coordinate lands → the
   browser suite, as well. That sequence is this library's actual contract,
   and a green fake suite says nothing about it.
+
+**An assertion about a public error path goes through an action.** The browser
+suite could only tell `TargetNotVisibleError` from `TargetHasNoAreaError` by
+calling `resolveTarget` itself, because an action flattened both into a plain
+`Error` — and reaching past `probe.click` is exactly why nobody noticed that
+no caller could tell them apart either (#17). Asserting on a library internal
+to check something a caller is promised does not test the promise; it hides
+that the promise is broken. Testing `resolveTarget` on its own is still fine
+— it is exported — but not *instead*.
 
 **Jitter and curvature are seeded.** `seed` exists so a failure reproduces. A
 test that depends on randomness without fixing the seed is a test that will

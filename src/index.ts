@@ -34,5 +34,5 @@ export {
   pathBetween,
 } from "./motion.js";
 export type { PathOptions } from "./motion.js";
-export { describeAction, Trace } from "./trace.js";
-export type { Action, RecordedAction } from "./trace.js";
+export { describeAction, isTracedError, Trace } from "./trace.js";
+export type { Action, ActionFailure, RecordedAction, TracedError } from "./trace.js";

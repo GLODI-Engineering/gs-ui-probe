@@ -12,7 +12,7 @@ import {
   TargetHasNoAreaError,
   TargetNotVisibleError,
   anchorPoint,
-  resolveTarget,
+  isTracedError,
 } from "../../src/index.js";
 import type { PageLike } from "../../src/index.js";
 import { clearEvents, loggedEvents, openFixture, sequence, strokes } from "./fixture.js";
@@ -355,11 +355,17 @@ test("a zero-size target is refused, and the page receives nothing", async ({ pa
   expect(strayClick?.target).toBe("column");
 });
 
-test("a zero-size box and a missing box are different errors", async ({ page }) => {
-  // `resolveTarget` rather than an action, because an action's error is the
-  // trace's wrapper. These are the errors the library actually raises.
-  const noArea = await resolveTarget(page.locator("#zero-box")).catch((error: unknown) => error);
-  const noBox = await resolveTarget(page.locator("#hidden-box")).catch((error: unknown) => error);
+test("a zero-size box and a missing box are different errors, through an action", async ({
+  page,
+}) => {
+  const probe = probeFor(page);
+  // Through `probe.click`, which is how a caller meets these errors. This
+  // test called `resolveTarget` directly until #17, because an action
+  // re-threw every failure as a plain `Error` and the types were unreachable
+  // from the public API — a test working around the library rather than
+  // testing it.
+  const noArea = await probe.click(page.locator("#zero-box")).catch((error: unknown) => error);
+  const noBox = await probe.click(page.locator("#hidden-box")).catch((error: unknown) => error);
 
   // Different names and different messages, because they want different
   // fixes: one is "it is not rendered", the other is "it is rendered, with
@@ -374,6 +380,15 @@ test("a zero-size box and a missing box are different errors", async ({ page }) 
   expect((noBox as Error).message).toMatch(/no bounding box/);
   // And the message no longer offers a cause it never checked.
   expect((noBox as Error).message).not.toMatch(/zero size/);
+
+  // The subclass's own data survives the action too — the box Chromium
+  // reported, not a number this suite made up.
+  expect((noArea as TargetHasNoAreaError).box).toMatchObject({ width: 0, height: 0 });
+
+  // And the type costs nothing: the history the wrapper existed to attach is
+  // still on the message, and now also reachable as a field.
+  expect((noArea as Error).message).toMatch(/what the probe did/);
+  expect(isTracedError(noArea) && noArea.probeAction.action.kind).toBe("click");
 });
 
 test("zero in one dimension, or by transform, is refused the same way", async ({ page }) => {
