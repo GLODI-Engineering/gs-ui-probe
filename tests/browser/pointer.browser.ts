@@ -1,0 +1,299 @@
+/**
+ * What a real DOM makes of the pointer events `Probe` emits.
+ *
+ * The fast suite proves the probe called `mouse.down()` and then forty
+ * `mouse.move()`s. It cannot prove that the result is a drag, because the
+ * fake has no opinion about what a drag is. These tests ask Chromium.
+ */
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { Probe, anchorPoint } from "../../src/index.js";
+import type { PageLike } from "../../src/index.js";
+import { clearEvents, loggedEvents, openFixture, sequence, strokes } from "./fixture.js";
+
+/**
+ * Short settle: these tests assert on events, not on an application
+ * reacting, and the default 60 ms per action adds up over fifteen tests.
+ */
+function probeFor(page: Page): Probe {
+  // Written as an annotated assignment rather than passed straight in: this
+  // line is the only place that checks a Playwright `Page` still satisfies
+  // `PageLike`, which is the whole premise of the fake substituting for it.
+  const pageLike: PageLike = page;
+  return new Probe(pageLike, { settleMs: 5 });
+}
+
+test.beforeEach(async ({ page }) => {
+  await openFixture(page);
+});
+
+test("a click arrives on the element aimed at, as down, up, click", async ({ page }) => {
+  const probe = probeFor(page);
+  await clearEvents(page);
+  await probe.click(page.locator("#target-button"));
+
+  const events = await loggedEvents(page);
+  expect(sequence(events, "mousedown", "mouseup", "click")).toEqual([
+    "mousedown",
+    "mouseup",
+    "click",
+  ]);
+
+  const [down] = events.filter((event) => event.type === "mousedown");
+  expect(down?.target).toBe("target-button");
+  expect(down?.button).toBe(0);
+  // `buttons` is the bitmask of what is held *during* the event. A press
+  // that reports 0 here is a press no listener treats as a press.
+  expect(down?.buttons).toBe(1);
+  expect(down?.detail).toBe(1);
+
+  const [click] = events.filter((event) => event.type === "click");
+  expect(click?.target).toBe("target-button");
+  expect(click?.buttons).toBe(0);
+});
+
+test("the pointer travels: a long leg is many mousemoves, not one jump", async ({ page }) => {
+  const probe = probeFor(page);
+  await probe.moveTo({ x: 60, y: 560 });
+  await clearEvents(page);
+  await probe.moveTo({ x: 860, y: 560 });
+
+  const moves = (await loggedEvents(page)).filter((event) => event.type === "mousemove");
+  // 800 px at the default 24 px step. The point is the order of magnitude:
+  // a UI tracking motion sees a path, not a teleport.
+  expect(moves.length).toBeGreaterThan(20);
+  expect(moves[0]?.x).toBeLessThan(120);
+  expect(moves[moves.length - 1]).toMatchObject({ x: 860, y: 560 });
+
+  // And the step size is a real knob, not a number only the fake observes.
+  const coarse = probe.with({ stepPx: 400 });
+  await coarse.moveTo({ x: 60, y: 560 });
+  await clearEvents(page);
+  await coarse.moveTo({ x: 860, y: 560 });
+  const few = (await loggedEvents(page)).filter((event) => event.type === "mousemove");
+  expect(few.length).toBeLessThan(4);
+  expect(few[few.length - 1]).toMatchObject({ x: 860, y: 560 });
+});
+
+test("a drag holds the button down for the whole journey, and draws", async ({ page }) => {
+  const probe = probeFor(page);
+  const box = await page.locator("#canvas").boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+
+  const from = { x: Math.round(box.x + 20), y: Math.round(box.y + 20) };
+  const to = { x: Math.round(box.x + box.width - 20), y: Math.round(box.y + box.height - 20) };
+
+  await probe.moveTo(from);
+  await clearEvents(page);
+  await probe.drag(from, to);
+
+  const events = await loggedEvents(page);
+  const types = events.map((event) => event.type);
+  const down = types.indexOf("mousedown");
+  const up = types.indexOf("mouseup");
+  expect(down).toBeGreaterThanOrEqual(0);
+  expect(up).toBeGreaterThan(down);
+
+  const between = events.slice(down + 1, up);
+  expect(between.length).toBeGreaterThan(10);
+  expect(between.every((event) => event.type === "mousemove")).toBe(true);
+  // The assertion the fake cannot make: every move in the middle of a drag
+  // reported the left button as held. A sequence that releases — or never
+  // sets — this is press, move, press again, and no UI drags on it.
+  expect(between.every((event) => event.buttons === 1)).toBe(true);
+
+  expect(events[down]).toMatchObject({ target: "canvas", x: from.x, y: from.y, button: 0 });
+  expect(events[up]).toMatchObject({ target: "canvas", x: to.x, y: to.y, buttons: 0 });
+
+  // And the canvas drew one stroke, because it was dragged across rather
+  // than told to draw.
+  const drawn = await strokes(page);
+  expect(drawn).toHaveLength(1);
+  expect(drawn[0]?.length).toBeGreaterThan(10);
+  expect(drawn[0]?.[0]).toEqual({ x: from.x - Math.round(box.x), y: from.y - Math.round(box.y) });
+  expect(drawn[0]?.[drawn[0].length - 1]).toEqual({
+    x: to.x - Math.round(box.x),
+    y: to.y - Math.round(box.y),
+  });
+});
+
+test("a drag through a waypoint really passes through it", async ({ page }) => {
+  const probe = probeFor(page);
+  const box = await page.locator("#canvas").boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+
+  const corner = { x: Math.round(box.x + 20), y: Math.round(box.y + 220) };
+  await probe.moveTo({ x: Math.round(box.x + 20), y: Math.round(box.y + 20) });
+  await clearEvents(page);
+  await probe.drag(
+    { x: Math.round(box.x + 20), y: Math.round(box.y + 20) },
+    { x: Math.round(box.x + 320), y: Math.round(box.y + 220) },
+    { via: [corner] },
+  );
+
+  const drawn = await strokes(page);
+  expect(drawn).toHaveLength(1);
+  const stroke = drawn[0] ?? [];
+  const viaInCanvas = { x: corner.x - Math.round(box.x), y: corner.y - Math.round(box.y) };
+  // An L, not a diagonal: the stroke contains the corner it was told to
+  // round. A straight interpolation from start to end never would.
+  expect(stroke).toContainEqual(viaInCanvas);
+});
+
+test("a middle-button drag reports the middle button, held", async ({ page }) => {
+  const probe = probeFor(page);
+  const box = await page.locator("#canvas").boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+
+  await probe.moveTo({ x: Math.round(box.x + 20), y: Math.round(box.y + 20) });
+  await clearEvents(page);
+  await probe.drag(
+    { x: Math.round(box.x + 20), y: Math.round(box.y + 20) },
+    { x: Math.round(box.x + 220), y: Math.round(box.y + 120) },
+    { button: "middle" },
+  );
+
+  const events = await loggedEvents(page);
+  const [down] = events.filter((event) => event.type === "mousedown");
+  // `button` 1 is middle; `buttons` 4 is the middle bit of the held mask.
+  expect(down?.button).toBe(1);
+  expect(down?.buttons).toBe(4);
+
+  const types = events.map((event) => event.type);
+  const held = events.slice(types.indexOf("mousedown") + 1, types.indexOf("mouseup"));
+  expect(held.length).toBeGreaterThan(5);
+  expect(held.every((event) => event.buttons === 4)).toBe(true);
+
+  // The canvas only draws on the left button, so a middle drag draws nothing
+  // — proof that `buttons` is carrying which button, not merely "a button".
+  expect(await strokes(page)).toHaveLength(0);
+});
+
+test("doubleClick coalesces into one dblclick, with detail 2", async ({ page }) => {
+  const probe = probeFor(page);
+  await clearEvents(page);
+  await probe.doubleClick(page.locator("#target-button"));
+
+  const events = await loggedEvents(page);
+  expect(sequence(events, "mousedown", "mouseup", "click", "dblclick")).toEqual([
+    "mousedown",
+    "mouseup",
+    "click",
+    "mousedown",
+    "mouseup",
+    "click",
+    "dblclick",
+  ]);
+
+  const dbl = events.filter((event) => event.type === "dblclick");
+  expect(dbl).toHaveLength(1);
+  expect(dbl[0]?.target).toBe("target-button");
+  // The browser's own click counter, which is what decides coalescing. The
+  // fake records whatever `clickCount` the probe passed; only Chromium says
+  // whether that produced a second click or restarted the count.
+  expect(events.filter((event) => event.type === "click").map((event) => event.detail)).toEqual([
+    1, 2,
+  ]);
+});
+
+test("two separate clicks do not coalesce, so the test above means something", async ({ page }) => {
+  const probe = probeFor(page);
+  const button = page.locator("#target-button");
+  await clearEvents(page);
+  await probe.click(button);
+  // Past any double-click interval.
+  await page.waitForTimeout(600);
+  await probe.click(button);
+
+  const events = await loggedEvents(page);
+  expect(events.filter((event) => event.type === "click")).toHaveLength(2);
+  expect(events.filter((event) => event.type === "dblclick")).toHaveLength(0);
+  expect(events.filter((event) => event.type === "click").map((event) => event.detail)).toEqual([
+    1, 1,
+  ]);
+});
+
+test("a right click arrives as contextmenu, button 2, and no click", async ({ page }) => {
+  const probe = probeFor(page);
+  await clearEvents(page);
+  await probe.rightClick(page.locator("#canvas"));
+
+  const events = await loggedEvents(page);
+  expect(sequence(events, "mousedown", "contextmenu", "mouseup", "click")).toEqual([
+    "mousedown",
+    "contextmenu",
+    "mouseup",
+  ]);
+  const [menu] = events.filter((event) => event.type === "contextmenu");
+  expect(menu?.target).toBe("canvas");
+  expect(menu?.button).toBe(2);
+});
+
+test("modifiers held for a click reach the mouse event, and are released after", async ({
+  page,
+}) => {
+  const probe = probeFor(page);
+  await clearEvents(page);
+  await probe.click(page.locator("#target-button"), { modifiers: ["Shift", "Control"] });
+
+  const events = await loggedEvents(page);
+  const [click] = events.filter((event) => event.type === "click");
+  // The fake records that `keyboard.down("Shift")` happened. Only a browser
+  // puts `shiftKey` on the click that follows, which is what application
+  // code actually reads.
+  expect(click).toMatchObject({ shiftKey: true, ctrlKey: true, altKey: false, metaKey: false });
+
+  // Released in reverse order, and nothing is left held.
+  expect(
+    events.filter((event) => event.type === "keyup").map((event) => event.key),
+  ).toEqual(["Control", "Shift"]);
+
+  await clearEvents(page);
+  await probe.click(page.locator("#target-button"));
+  const plain = (await loggedEvents(page)).filter((event) => event.type === "click");
+  expect(plain[0]).toMatchObject({ shiftKey: false, ctrlKey: false });
+});
+
+test("an anchored target with an offset lands where the arithmetic says", async ({ page }) => {
+  const probe = probeFor(page);
+  const canvas = page.locator("#canvas");
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+
+  await clearEvents(page);
+  await probe.click({ element: canvas, anchor: "topLeft", offset: { x: 7, y: 9 }, as: "canvas" });
+
+  const [down] = (await loggedEvents(page)).filter((event) => event.type === "mousedown");
+  const expected = anchorPoint(box, "topLeft");
+  // `anchorPoint` is unit-tested against a made-up box. This checks the same
+  // arithmetic against the box Chromium reports for a laid-out element, and
+  // that the resulting coordinate hits that element rather than its
+  // neighbour.
+  expect(down?.target).toBe("canvas");
+  expect(down?.x).toBe(Math.round(expected.x + 7));
+  expect(down?.y).toBe(Math.round(expected.y + 9));
+});
+
+test("a wheel over a target arrives as a real wheel event, with both deltas", async ({ page }) => {
+  const probe = probeFor(page);
+  await clearEvents(page);
+  await probe.wheel(page.locator("#canvas"), 120, -30);
+
+  const wheels = (await loggedEvents(page)).filter((event) => event.type === "wheel");
+  expect(wheels).toHaveLength(1);
+  expect(wheels[0]).toMatchObject({ target: "canvas", deltaX: -30, deltaY: 120 });
+});
+
+test("aiming at an element with no bounding box fails before any event", async ({ page }) => {
+  const probe = probeFor(page);
+  await clearEvents(page);
+
+  // `display: none` in the fixture, so this is Chromium returning null from
+  // `boundingBox()` rather than the fake being told to.
+  await expect(probe.click(page.locator("#hidden-box"))).rejects.toThrow(/no bounding box/);
+  expect(await loggedEvents(page)).toEqual([]);
+});

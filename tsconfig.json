@@ -21,5 +21,8 @@
     // @types/node installed in $HOME while failing on every clean checkout.
     "types": []
   },
-  "include": ["src", "tests"]
+  // `playwright.config.ts` is in here too: it is code, it is the only place
+  // the browser suite's options are written down, and a typo in it otherwise
+  // surfaces as a runner failure in CI rather than as a type error locally.
+  "include": ["src", "tests", "playwright.config.ts"]
 }

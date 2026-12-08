@@ -7,8 +7,10 @@ true.
 
 ```sh
 pnpm install
+pnpm exec playwright install chromium   # once, for the browser suite
 pnpm typecheck     # tsc --noEmit
 pnpm test          # vitest run -- 36 unit tests, no browser
+pnpm test:browser  # playwright test -- 16 tests, real Chromium
 pnpm build         # tsc -p tsconfig.build.json
 pnpm check-dist    # dist/ matches src/
 ```
@@ -43,12 +45,22 @@ here.
 
 ## Testing discipline
 
-The unit suite runs against `tests/fake-page.ts`, which records the event stream instead of
+Two suites, and a change usually belongs in one of them rather than both.
+
+The unit suite runs against `tests/fake-page.ts`, which records the call stream instead of
 rendering it. That is the right harness for the library's own arithmetic — interpolation,
 easing, step counts, anchor maths, modifier bookkeeping — and it is deliberately *not* proof
-that a real DOM accepts the event sequence as a drag. That gap is tracked in
-[#5](https://github.com/GLODI-Engineering/gs-ui-probe/issues/5); a new action's events should be
-checked against a real browser once, by hand, until it closes.
+that a real DOM accepts the event sequence as a drag.
+
+That proof is `tests/browser/`, which drives a real Chromium against `tests/browser/fixture.html`
+— a button, a canvas and a text input that log every event they receive — and asserts on what
+arrived: the held button on every move of a drag, `dblclick` coalescing, `ctrlKey` on a chord,
+a real `wheel` event, a computed coordinate landing on the element a browser laid out.
+
+So: a new action, or any change to the event sequence a browser sees, needs a browser test.
+Arithmetic and option plumbing do not. Browser specs are named `*.browser.ts`, because vitest
+collects `*.spec.ts` and the two runners must not overlap. Keep the fixture a bare button,
+canvas and input: the moment it looks like an application, the suite tests the resemblance.
 
 ## Releasing
 

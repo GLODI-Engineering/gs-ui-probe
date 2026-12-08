@@ -11,9 +11,9 @@ concurrency:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # The three gates from `package.json`, in the order a failure is cheapest to
-  # read: types, then behaviour, then the build that produces what consumers
-  # actually load.
+  # The three browser-free gates from `package.json`, in the order a failure is
+  # cheapest to read: types, then behaviour, then the build that produces what
+  # consumers actually load. The browser-backed suite is the job below.
   #
   # `ubuntu-latest` only. macOS and Windows runners are not to be added here:
   # nothing in this package is platform-specific — it drives a browser through
@@ -55,6 +55,77 @@ jobs:
       # the previous behaviour while the repository looks correct.
       - name: build, and verify the committed dist/ matches it
         run: pnpm check-dist
+
+  # ---------------------------------------------------------------------------
+  # The browser-backed suite: `tests/browser/`, driving a real Chromium against
+  # a static fixture page, asserting on the events the page received.
+  #
+  # Its own job, for two reasons. Its cost is different in kind — roughly
+  # 200 MB of Chromium against the gates above needing only `node_modules` —
+  # and a separate tick says which half of the suite went red, which matters
+  # because the two halves fail for unrelated reasons: the fast suite fails on
+  # this library's arithmetic, this one on what a browser makes of it.
+  #
+  # `needs: node` so a broken typecheck does not also pay for a browser
+  # download to tell us the same thing.
+  # ---------------------------------------------------------------------------
+  browser:
+    needs: node
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Playwright pins one browser revision per release, so the installed
+      # `@playwright/test` version is the honest cache key: bumping the
+      # dependency misses the cache, which is exactly when a new download is
+      # needed. Keying on the lockfile hash instead would re-download for any
+      # unrelated dependency change.
+      - name: resolve the Playwright version
+        id: playwright
+        run: |
+          echo "version=$(node -p "require('@playwright/test/package.json').version")" \
+            >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: browser-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      # Unconditional, and not split into "download on a miss, apt-only on a
+      # hit". `playwright install` is a no-op for a browser already in the
+      # cache, so the expensive half is skipped on a hit anyway, while
+      # `--with-deps` still installs the apt libraries the browser links
+      # against — those live outside the cached path, so a restored browser
+      # fails to launch without them. One step that runs every time is also
+      # one step that is exercised every time: a conditional branch taken only
+      # on a cache hit is a branch no pull request ever tests.
+      - name: install chromium, and the system libraries it needs
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: browser test
+        run: pnpm test:browser
+
+      # A failing pointer assertion is close to unreadable from a log line:
+      # the useful artefact is the trace, which replays the events.
+      - name: upload the report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
 
   # ---------------------------------------------------------------------------
   # Conventional Commits, matching the sibling repositories. Pull requests only:
