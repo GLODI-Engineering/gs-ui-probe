@@ -7,6 +7,7 @@ import {
   resolveTarget,
 } from "../src/geometry.js";
 import { Probe } from "../src/probe.js";
+import type { PageLike } from "../src/probe.js";
 import { isTracedError } from "../src/trace.js";
 import { FakePage, fakeElement, missingElement } from "./fake-page.js";
 
@@ -245,6 +246,126 @@ describe("dragging", () => {
     const page = new FakePage();
     await probeOn(page).dragBy(button, 60, -20);
     expect(page.moves().at(-1)).toEqual({ x: 200, y: 100 });
+  });
+
+  /**
+   * A press that is never released costs nothing to the drag that failed and
+   * everything to the actions after it (#18). The fake can only show that
+   * `up` was called; `tests/browser/pointer.browser.ts` is where the page's
+   * own opinion of what is held is asserted.
+   */
+  describe("a failure after the press", () => {
+    const pressAndRelease = (page: FakePage) =>
+      page.kinds().filter((kind) => kind === "down" || kind === "up");
+
+    it("releases when the destination cannot be resolved", async () => {
+      const page = new FakePage();
+      await expect(probeOn(page).drag({ x: 0, y: 0 }, missingElement())).rejects.toThrow(
+        /no bounding box/,
+      );
+      expect(pressAndRelease(page)).toEqual(["down", "up"]);
+      expect(page.kinds().at(-1)).toBe("up");
+    });
+
+    it("releases when a waypoint fails partway through the list", async () => {
+      // The second of three: the loop is interrupted with the button down
+      // and nothing travelled yet.
+      const page = new FakePage();
+      await expect(
+        probeOn(page).drag(
+          { x: 0, y: 0 },
+          { x: 200, y: 0 },
+          { via: [{ x: 50, y: 50 }, missingElement(), { x: 150, y: 50 }] },
+        ),
+      ).rejects.toThrow(/no bounding box/);
+      expect(pressAndRelease(page)).toEqual(["down", "up"]);
+    });
+
+    it("releases when a lazy destination throws on its own account", async () => {
+      const page = new FakePage();
+      await expect(
+        probeOn(page).drag({ x: 0, y: 0 }, () => {
+          throw new Error("the node moved");
+        }),
+      ).rejects.toThrow("the node moved");
+      expect(pressAndRelease(page)).toEqual(["down", "up"]);
+    });
+
+    it("releases when the journey itself fails", async () => {
+      // A page that goes away mid-drag: `mouse.move` rejects after the
+      // press, which no amount of early target resolution would catch.
+      const page = new FakePage();
+      let moves = 0;
+      const flaky: PageLike = {
+        mouse: {
+          ...page.mouse,
+          move: async (x: number, y: number) => {
+            if (++moves > 3) throw new Error("Target page closed");
+            await page.mouse.move(x, y);
+          },
+        },
+        keyboard: page.keyboard,
+        waitForTimeout: (ms: number) => page.waitForTimeout(ms),
+      };
+      await expect(
+        new Probe(flaky, { settleMs: 0 }).drag({ x: 0, y: 0 }, { x: 400, y: 0 }),
+      ).rejects.toThrow("Target page closed");
+      expect(pressAndRelease(page)).toEqual(["down", "up"]);
+    });
+
+    it("keeps the error's class and its trace annotation", async () => {
+      // The release is cleanup; what the caller catches must still be the
+      // typed refusal #21 made survive an action.
+      const page = new FakePage();
+      const probe = probeOn(page);
+      const failure = await probe
+        .drag({ x: 0, y: 0 }, fakeElement({ x: 10, y: 10, width: 0, height: 20 }))
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(TargetHasNoAreaError);
+      expect((failure as Error).message).toMatch(/zero size/);
+      expect(isTracedError(failure) && failure.probeAction.action.kind).toBe("drag");
+      expect(pressAndRelease(page)).toEqual(["down", "up"]);
+    });
+
+    it("lets the original failure through even when the release also fails", async () => {
+      const page = new FakePage();
+      const wedged: PageLike = {
+        mouse: {
+          ...page.mouse,
+          up: async () => {
+            throw new Error("Target page closed");
+          },
+        },
+        keyboard: page.keyboard,
+        waitForTimeout: (ms: number) => page.waitForTimeout(ms),
+      };
+      // The reason the drag failed is the news; a release that cannot happen
+      // is the smaller half of the story and must not overwrite it.
+      await expect(
+        new Probe(wedged, { settleMs: 0 }).drag({ x: 0, y: 0 }, missingElement()),
+      ).rejects.toThrow(/no bounding box/);
+    });
+
+    it("sends no stray release when the press itself fails", async () => {
+      // A `mouseup` the page has no `mousedown` for is an event of our
+      // invention, and some UI starts a gesture on it.
+      const page = new FakePage();
+      const refusing: PageLike = {
+        mouse: {
+          ...page.mouse,
+          down: async () => {
+            throw new Error("Target page closed");
+          },
+        },
+        keyboard: page.keyboard,
+        waitForTimeout: (ms: number) => page.waitForTimeout(ms),
+      };
+      await expect(
+        new Probe(refusing, { settleMs: 0 }).drag({ x: 0, y: 0 }, { x: 100, y: 0 }),
+      ).rejects.toThrow("Target page closed");
+      expect(pressAndRelease(page)).toEqual([]);
+    });
   });
 });
 

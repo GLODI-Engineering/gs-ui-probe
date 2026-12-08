@@ -127,7 +127,10 @@ export declare function isAimableBox(box: BoxLike): boolean;
  * refused `click`, `moveTo` or `wheel` leaves the page untouched. `drag` is
  * the exception worth knowing: its destination and waypoints resolve after
  * the press, deliberately, because where a drag ends often depends on what
- * the drag itself moved.
+ * the drag itself moved. A refusal there therefore happens with the button
+ * down, and `drag` releases it before the error travels on (#18) — the page
+ * is left with a press and a release it did not ask for, which is still far
+ * cheaper than a button every later action believes is held.
  */
 export declare function resolveTarget(target: Target, label?: string): Promise<Point>;
 /** Describe a target for a trace line, without touching the page. */
