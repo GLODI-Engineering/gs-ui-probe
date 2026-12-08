@@ -7,6 +7,7 @@ import {
   resolveTarget,
 } from "../src/geometry.js";
 import { Probe } from "../src/probe.js";
+import { isTracedError } from "../src/trace.js";
 import { FakePage, fakeElement, missingElement } from "./fake-page.js";
 
 function probeOn(page: FakePage, options = {}) {
@@ -304,6 +305,89 @@ describe("the trace", () => {
     const probe = probeOn(page);
     await probe.click(button);
     await expect(probe.click(missingElement())).rejects.toThrow(/what the probe did/);
+  });
+
+  it("keeps the error's type while it attaches the history", async () => {
+    // The point of #17: the trace used to re-throw a plain `Error`, so the
+    // distinction `TargetHasNoAreaError` exists to draw — "not rendered",
+    // retry, versus "rendered with no area", never retry — was unreachable
+    // from any action.
+    const page = new FakePage();
+    const probe = probeOn(page);
+    const noArea = await probe
+      .click(fakeElement({ x: 0, y: 0, width: 0, height: 9 }))
+      .catch((error: unknown) => error);
+
+    expect(noArea).toBeInstanceOf(TargetHasNoAreaError);
+    expect(noArea).toBeInstanceOf(TargetNotVisibleError);
+    // The subclass's own data survives too, not only its prototype.
+    expect((noArea as TargetHasNoAreaError).box).toEqual({ x: 0, y: 0, width: 0, height: 9 });
+    // And the history is still there, which is why the wrapper existed.
+    expect((noArea as Error).message).toMatch(/what the probe did/);
+    expect((noArea as Error).message).toMatch(/click .* failed: /);
+    expect((noArea as Error).message).toMatch(/zero size/);
+  });
+
+  it("carries the action, the history and the original message on the error", async () => {
+    const page = new FakePage();
+    const probe = probeOn(page);
+    await probe.press("Enter");
+    const error = await probe.click(missingElement()).catch((e: unknown) => e);
+
+    expect(isTracedError(error)).toBe(true);
+    if (!isTracedError(error)) return;
+    // Structured, so a reporter reads the action rather than parsing it back
+    // out of the message.
+    expect(error.probeAction.action).toMatchObject({ kind: "click" });
+    expect(error.probeAction.trace).toContain("press Enter");
+    // The original message, kept exactly — nothing the error said is lost by
+    // annotating it.
+    expect(error.probeAction.originalMessage).toMatch(/^Cannot aim at target: /);
+    expect(error.probeAction.originalMessage).not.toContain("what the probe did");
+    // The frozen history, not a live view: the probe kept going afterwards.
+    const atFailure = error.probeAction.trace;
+    await probe.press("Escape");
+    expect(error.probeAction.trace).toBe(atFailure);
+    expect(probe.trace.format()).toContain("press Escape");
+  });
+
+  it("annotates once, so an action nested in another does not stack prefixes", async () => {
+    // A caller's own layer wraps these actions in `trace.record` to name the
+    // step; two records in the stack must not mean two prefixes and two
+    // copies of the history.
+    const page = new FakePage();
+    const probe = probeOn(page);
+    const error = await probe.trace
+      .record({ kind: "note", text: "wrapping step" }, () => probe.click(missingElement()))
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TargetNotVisibleError);
+    const message = (error as Error).message;
+    expect(message.match(/what the probe did/g)).toHaveLength(1);
+    expect(message.match(/ failed: /g)).toHaveLength(1);
+    // The inner action is the specific one, so it is the one named.
+    expect(isTracedError(error) && error.probeAction.action.kind).toBe("click");
+    // And the outer line records the failure without the trace inside it.
+    const outer = probe.trace.actions.at(-1)?.failed ?? "";
+    expect(outer).toContain("it has no bounding box");
+    expect(outer).not.toContain("what the probe did");
+  });
+
+  it("wraps a thrown non-error, pointing `cause` at it", async () => {
+    // Nothing to keep the type of, so this is the old behaviour — plus the
+    // thrown value reachable instead of stringified and dropped.
+    const page = new FakePage();
+    const probe = probeOn(page);
+    const thrown = { code: 418 };
+    const error = await probe.trace
+      .record({ kind: "note", text: "throws an object" }, async () => {
+        throw thrown;
+      })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("what the probe did");
+    expect((error as Error).cause).toBe(thrown);
   });
 
   it("reports each action as it happens, for a live log", async () => {

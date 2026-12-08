@@ -22,8 +22,8 @@ Not on npm. The package is consumed straight from git — which is why `dist/` i
 so a tag is the version you pin:
 
 ```sh
-pnpm add git+https://github.com/GLODI-Engineering/gs-ui-probe#v0.3.0
-npm  install github:GLODI-Engineering/gs-ui-probe#v0.3.0
+pnpm add git+https://github.com/GLODI-Engineering/gs-ui-probe#v0.4.0
+npm  install github:GLODI-Engineering/gs-ui-probe#v0.4.0
 ```
 
 `@playwright/test` >= 1.40 is a **peer** dependency: `Probe` wraps a Playwright `Page` and
@@ -117,6 +117,20 @@ Two consequences worth knowing:
 If a target of yours may legitimately have no area, ask instead of catching:
 `isAimableBox(await locator.boundingBox())`.
 
+**Both arrive at the caller with their type.** An action attaches its trace to a failure (see
+below) without replacing it, so the error you catch from `click` is the error the library
+raised — which is the difference between a retry loop that is right and one that spins:
+
+```ts
+try {
+  await probe.click(locator);
+} catch (error) {
+  if (error instanceof TargetHasNoAreaError) throw error;      // never retry: aim elsewhere
+  if (error instanceof TargetNotVisibleError) await retry();    // not rendered yet, maybe
+  throw error;
+}
+```
+
 ## Actions
 
 | | |
@@ -178,6 +192,14 @@ your domain, it belongs there, not here.
 Every action is recorded on `probe.trace` as it happens, and a failing action throws with the
 whole history attached — because the action that throws is rarely the one that was wrong.
 
+The history is attached to the error that was raised rather than to a new one, so the class
+survives the trip out (#17): `instanceof TargetHasNoAreaError` works on what `click` threw, the
+message gains the action and the history, and `error.probeAction` carries the same context as
+fields — `action`, `trace` (the history frozen at the failure, since the probe may keep going
+afterwards) and `originalMessage` (what the error said before any of this was added). A thrown
+value that is not an `Error` has no class to keep, so that one is wrapped, with `cause` pointing
+at it. `isTracedError(error)` is the type guard.
+
 ```ts
 import { describeAction, Probe } from "gs-ui-probe";
 
@@ -205,14 +227,16 @@ what the probe did:
 | `trace.format()` | the block above, as a string; this is what an action's error message carries |
 | `trace.note(text)` | a free-text marker, printed with `--`, for structuring a long scenario |
 | `trace.clear()` | forget everything so far, for a per-step assertion |
+| `error.probeAction` | on a failure: the `action`, the `trace` as it was, and the `originalMessage` |
 | `onAction` option | a callback per action, for streaming into your own reporter |
 
 Besides `Probe`, the package exports the pieces it is built from, so a caller can aim and
 measure without going through an action: `anchorPoint` and `resolveTarget` (where a target
 actually is), `pathBetween` with `easeInOutCubic` and `jitter` (the motion a drag would take),
 `distance`, `describeTarget`, `describeAction`, `isAimableBox` (would this box be aimed at or
-refused?), and the two errors a target that cannot be aimed at throws —
-`TargetNotVisibleError` and `TargetHasNoAreaError`, which extends it.
+refused?), `isTracedError` (did this error come out of an action?), and the two errors a target
+that cannot be aimed at throws — `TargetNotVisibleError` and `TargetHasNoAreaError`, which
+extends it.
 
 ## Testing it
 
@@ -220,7 +244,7 @@ Two suites, for two different questions.
 
 ```sh
 pnpm typecheck
-pnpm test            # 43 unit tests against a recording fake, no browser
+pnpm test            # 47 unit tests against a recording fake, no browser
 pnpm test:browser    # 20 tests driving a real Chromium
 ```
 

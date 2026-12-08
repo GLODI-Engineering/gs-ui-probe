@@ -9,8 +9,8 @@ true.
 pnpm install
 pnpm exec playwright install chromium   # once, for the browser suite
 pnpm typecheck     # tsc --noEmit
-pnpm test          # vitest run -- 36 unit tests, no browser
-pnpm test:browser  # playwright test -- 16 tests, real Chromium
+pnpm test          # vitest run -- 47 unit tests, no browser
+pnpm test:browser  # playwright test -- 20 tests, real Chromium
 pnpm build         # tsc -p tsconfig.build.json
 pnpm check-dist    # dist/ matches src/
 ```
