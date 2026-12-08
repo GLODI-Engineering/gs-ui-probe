@@ -116,6 +116,11 @@ export declare class Probe {
      *
      * The journey is the point. A drag implemented as press-jump-release
      * exercises none of the dragging.
+     *
+     * The destination and the waypoints resolve *after* the press, on purpose:
+     * where a drag ends often depends on what the drag itself moved. So they
+     * can fail with the button already down, and the release happens on every
+     * exit path for exactly that case — see `withButtonHeld` (#18).
      */
     drag(from: Target, to: Target, options?: DragOptions): Promise<void>;
     /** Drag from a target by a pixel offset. */
@@ -130,6 +135,40 @@ export declare class Probe {
     }): Promise<void>;
     /** Hold modifiers for the duration of `body`, releasing them even if it throws. */
     withModifiers<T>(modifiers: Modifier[], body: () => Promise<T>): Promise<T>;
+    /**
+     * Hold a mouse button for the duration of `body`, releasing it even if it
+     * throws.
+     *
+     * ## Why this is not just tidiness
+     *
+     * A press that is never released does not damage the action that failed —
+     * that one throws and says so. It damages every action after it, in a
+     * suite that catches the failure and keeps going, or in a runner's retry
+     * inside the same page. The browser still believes a button is held, so
+     * the next `moveTo` is a drag, the next `click` is a release-then-click,
+     * and the UI behaves in a way nothing in the trace explains. The failure
+     * that finally gets reported is a later, unrelated one (#18).
+     *
+     * Two decisions in here, both deliberate:
+     *
+     * - **The press is outside the `try`.** If `mouse.down` itself fails, no
+     *   release is owed: a `mouseup` for a `mousedown` the page never received
+     *   is a stray event, and a page that sees one may well start a gesture of
+     *   its own.
+     * - **The release may not replace the failure.** On the failing path the
+     *   release runs inside its own `catch`, so if it throws too — a closed
+     *   page, a navigation mid-drag — the caller still sees the original
+     *   error, with its class, its message and the `probeAction` annotation
+     *   `Trace.record` is about to attach. Releasing is cleanup; the reason
+     *   the drag failed is the news.
+     *
+     * Only `drag` needs it, and so only `drag` uses it. `click` and
+     * `doubleClick` have nothing between their press and their release but
+     * each other — no target to resolve, no journey to travel — so there is no
+     * window for a third party to throw in, and wrapping them would only hide
+     * the `clickCount` they pass to both calls.
+     */
+    private withButtonHeld;
     /** Pause, the way a person pauses between actions. */
     settle(ms?: number): Promise<void>;
     private travel;

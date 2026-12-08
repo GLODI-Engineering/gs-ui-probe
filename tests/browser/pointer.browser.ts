@@ -435,3 +435,108 @@ test("a sub-pixel target is not refused, and the click lands on it", async ({ pa
   const [click] = (await loggedEvents(page)).filter((event) => event.type === "click");
   expect(click?.target).toBe("sliver-box");
 });
+
+/**
+ * The last two are about what the page believes is *held* after a drag that
+ * failed on its way (#18).
+ *
+ * The fake can say `mouse.up()` was called, and that is how this defect
+ * survived: the calls looked right. What it cannot say is what the browser
+ * thinks is pressed afterwards, and that is the whole cost of the bug — not
+ * the drag that failed, but the next `moveTo` arriving as a drag and the
+ * next `click` as a release-then-click, with the failure reported against a
+ * later action that had nothing wrong with it.
+ */
+
+test("a drag that fails after the press releases the button, and the page sees it", async ({
+  page,
+}) => {
+  const probe = probeFor(page);
+  const box = await page.locator("#canvas").boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+
+  const start = { x: Math.round(box.x + 30), y: Math.round(box.y + 30) };
+  await probe.moveTo(start);
+  await clearEvents(page);
+
+  // `#hidden-box` is `display: none`, so Chromium reports no box for it and
+  // the drag fails while resolving its destination — which happens after the
+  // press, deliberately, because a drag's destination often depends on what
+  // the drag moved.
+  const failure = await probe
+    .drag(start, page.locator("#hidden-box"))
+    .catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(TargetNotVisibleError);
+  expect(isTracedError(failure) && failure.probeAction.action.kind).toBe("drag");
+
+  // First, the event the page never received before this fix.
+  const events = await loggedEvents(page);
+  const ups = events.filter((event) => event.type === "mouseup");
+  expect(ups).toHaveLength(1);
+  expect(ups[0]).toMatchObject({ target: "canvas", button: 0, buttons: 0 });
+  expect(sequence(events, "mousedown", "mouseup")).toEqual(["mousedown", "mouseup"]);
+
+  // Then the thing that actually matters: the next journey is a journey, not
+  // a drag. Every move reports no button held; with the press still owed
+  // they all report `buttons === 1`.
+  await probe.moveTo({
+    x: Math.round(box.x + box.width - 30),
+    y: Math.round(box.y + box.height - 30),
+  });
+  const afterwards = (await loggedEvents(page)).slice(events.length);
+  const moves = afterwards.filter((event) => event.type === "mousemove");
+  expect(moves.length).toBeGreaterThan(5);
+  expect(moves.every((event) => event.buttons === 0)).toBe(true);
+
+  // The canvas is the independent witness. It extends a stroke only while
+  // the button reports held, so the stroke the failed press opened still has
+  // the single point that press gave it, and the journey above added none.
+  const drawn = await strokes(page);
+  expect(drawn).toHaveLength(1);
+  expect(drawn[0]).toHaveLength(1);
+
+  // And the ordinary click a suite does next is an ordinary click: one
+  // `click` with `detail: 1`, nothing left over.
+  await clearEvents(page);
+  await probe.click(page.locator("#target-button"));
+  const clicks = (await loggedEvents(page)).filter((event) => event.type === "click");
+  expect(clicks).toHaveLength(1);
+  expect(clicks[0]).toMatchObject({ target: "target-button", detail: 1, buttons: 0 });
+});
+
+test("a waypoint that cannot be aimed at releases the button as well", async ({ page }) => {
+  const probe = probeFor(page);
+  const box = await page.locator("#canvas").boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) return;
+
+  const start = { x: Math.round(box.x + 30), y: Math.round(box.y + 200) };
+  await probe.moveTo(start);
+  await clearEvents(page);
+
+  // The second waypoint of two, so the failure happens partway through the
+  // list rather than at the destination — a different exit from the same
+  // held button. `#zero-box` is the refusal #20 added, which is how this
+  // became reachable without a `display: none` anywhere.
+  const failure = await probe
+    .drag(start, { x: Math.round(box.x + 300), y: Math.round(box.y + 200) }, {
+      via: [{ x: Math.round(box.x + 100), y: Math.round(box.y + 60) }, page.locator("#zero-box")],
+    })
+    .catch((error: unknown) => error);
+
+  expect(failure).toBeInstanceOf(TargetHasNoAreaError);
+  expect((failure as TargetHasNoAreaError).box).toMatchObject({ width: 0, height: 0 });
+  expect(isTracedError(failure) && failure.probeAction.action.kind).toBe("drag");
+
+  const events = await loggedEvents(page);
+  expect(sequence(events, "mousedown", "mouseup")).toEqual(["mousedown", "mouseup"]);
+  expect(events.filter((event) => event.type === "mouseup")[0]).toMatchObject({ buttons: 0 });
+
+  await probe.moveTo({ x: Math.round(box.x + 300), y: Math.round(box.y + 60) });
+  const moves = (await loggedEvents(page))
+    .slice(events.length)
+    .filter((event) => event.type === "mousemove");
+  expect(moves.length).toBeGreaterThan(5);
+  expect(moves.every((event) => event.buttons === 0)).toBe(true);
+});

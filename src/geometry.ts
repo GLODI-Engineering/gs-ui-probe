@@ -250,7 +250,10 @@ function aimInBox(box: BoxLike, anchor: Anchor | undefined, label: string): Poin
  * refused `click`, `moveTo` or `wheel` leaves the page untouched. `drag` is
  * the exception worth knowing: its destination and waypoints resolve after
  * the press, deliberately, because where a drag ends often depends on what
- * the drag itself moved.
+ * the drag itself moved. A refusal there therefore happens with the button
+ * down, and `drag` releases it before the error travels on (#18) — the page
+ * is left with a press and a release it did not ask for, which is still far
+ * cheaper than a button every later action believes is held.
  */
 export async function resolveTarget(target: Target, label = "target"): Promise<Point> {
   if (typeof target === "function") {

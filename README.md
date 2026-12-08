@@ -117,6 +117,17 @@ Two consequences worth knowing:
 If a target of yours may legitimately have no area, ask instead of catching:
 `isAimableBox(await locator.boundingBox())`.
 
+**`drag` is the one that resolves late.** A `click`, `moveTo` or `wheel` is
+refused before anything is dispatched, so the page is untouched. A drag's
+destination and waypoints resolve *after* the press — deliberately, because
+where a drag ends often depends on what the drag itself moved — so a refusal
+there arrives with the button down. The button is released before the error
+travels on (#18), and the page is left with a press and a release it did not
+ask for. That is the cheap half of the trade: a button the browser still
+believes is held turns the next `moveTo` into a drag and the next `click`
+into a release-then-click, and the failure that gets reported is a later,
+innocent action.
+
 **Both arrive at the caller with their type.** An action attaches its trace to a failure (see
 below) without replacing it, so the error you catch from `click` is the error the library
 raised — which is the difference between a retry loop that is right and one that spins:
@@ -139,7 +150,7 @@ try {
 | `click(target, {button, modifiers, clickCount})` | |
 | `doubleClick(target)` | a real double-click, not two clicks — a UI listening for `dblclick` never hears two independent ones |
 | `rightClick(target)` | |
-| `drag(from, to, {via, modifiers, holdMs, dropDelayMs})` | |
+| `drag(from, to, {via, modifiers, holdMs, dropDelayMs})` | the button is released even when the destination or a waypoint turns out to be unaimable |
 | `dragBy(from, dx, dy)` | |
 | `marquee(from, to)` | rubber-band |
 | `wheel(target, deltaY, deltaX?)` | |
@@ -244,8 +255,8 @@ Two suites, for two different questions.
 
 ```sh
 pnpm typecheck
-pnpm test            # 47 unit tests against a recording fake, no browser
-pnpm test:browser    # 20 tests driving a real Chromium
+pnpm test            # 54 unit tests against a recording fake, no browser
+pnpm test:browser    # 22 tests driving a real Chromium
 ```
 
 `PageLike` is the handful of methods this library actually uses, so a fake
@@ -264,7 +275,9 @@ held button, so a listener sees a drag and the canvas actually draws; that
 separate clicks do not; that `press("Control+Z")` arrives as a `keydown` with
 `ctrlKey` set; that a `wheel` delta arrives as a `wheel` event rather than
 being swallowed; that a zero-size target is refused, and that the click it
-refuses really would have landed on the parent.
+refuses really would have landed on the parent; that a drag which fails after
+its press leaves no button held, so the journey after it reports `buttons: 0`
+and the canvas it crosses draws nothing.
 
 The first run needs the browser:
 
