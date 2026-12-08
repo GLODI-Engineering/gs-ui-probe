@@ -176,13 +176,44 @@ target that cannot be aimed at throws.
 
 ## Testing it
 
-`PageLike` is the handful of methods this library actually uses, so a fake
-that records events substitutes for a browser:
+Two suites, for two different questions.
 
 ```sh
-pnpm test        # 36 unit tests, no browser
 pnpm typecheck
+pnpm test            # 36 unit tests against a recording fake, no browser
+pnpm test:browser    # 16 tests driving a real Chromium
 ```
+
+`PageLike` is the handful of methods this library actually uses, so a fake
+that records events substitutes for a browser. That fake answers *did the
+probe emit the right calls* — interpolation, easing, step counts, anchor
+arithmetic, modifier bookkeeping, the trace — and it answers it in under a
+second.
+
+It cannot answer *what a browser makes of those calls*, and that is the half
+of this library that faces the world. So `tests/browser/` drives a real
+Chromium against `tests/browser/fixture.html` — a page with a button, a
+canvas and a text input that logs every event it receives — and asserts on
+what the page got: that the moves between a press and a release carry the
+held button, so a listener sees a drag and the canvas actually draws; that
+`doubleClick` coalesces into one `dblclick` with `detail: 2` while two
+separate clicks do not; that `press("Control+Z")` arrives as a `keydown` with
+`ctrlKey` set; that a `wheel` delta arrives as a `wheel` event rather than
+being swallowed.
+
+The first run needs the browser:
+
+```sh
+pnpm exec playwright install chromium
+```
+
+**A sharp edge the browser suite found.** `press("Control+Z")` reaches the
+page as `event.key === "Z"` — uppercase, with `shiftKey` false, which is a
+combination no physical keyboard produces. A handler written as
+`event.key === "z" && event.ctrlKey` therefore does not fire for it. This is
+Playwright's own chord handling; `press` forwards the string unchanged. Write
+the chord as `press("Control+z")` if your handler compares against a
+lowercase key.
 
 ## Releasing
 
@@ -195,7 +226,7 @@ So a change is two steps, and the first is easy to forget:
 
 ```bash
 pnpm build          # refresh dist/ — the consumer sees this, not src/
-pnpm typecheck && pnpm test
+pnpm typecheck && pnpm test && pnpm test:browser
 git commit -am "..." && git tag vX.Y.Z && git push --follow-tags
 ```
 

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>gs-ui-probe fixture</title>
+    <style>
+      /*
+        Fixed, non-scrolling layout. Every assertion in the browser suite
+        compares a viewport coordinate the probe aimed at with the
+        `clientX`/`clientY` a listener received, and a page that can scroll
+        makes those two things disagree for reasons that have nothing to do
+        with the library.
+      */
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        font: 13px/1.4 system-ui, sans-serif;
+      }
+      #row {
+        display: flex;
+        gap: 16px;
+        padding: 16px;
+        align-items: flex-start;
+      }
+      #target-button {
+        width: 140px;
+        height: 48px;
+      }
+      #canvas {
+        display: block;
+        background: #eef;
+        border: 0;
+      }
+      #text-input {
+        width: 180px;
+      }
+      #hidden-box {
+        display: none;
+        width: 50px;
+        height: 50px;
+      }
+      #zero-box {
+        width: 0;
+        height: 0;
+      }
+      #log {
+        position: fixed;
+        right: 0;
+        bottom: 0;
+        margin: 0;
+        padding: 4px;
+        max-width: 40ch;
+        pointer-events: none;
+        font: 11px/1.2 monospace;
+        white-space: pre;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="row">
+      <button id="target-button" type="button">Button</button>
+      <!--
+        A canvas, because the positions this library exists to aim at are the
+        computed ones: there is no element at the middle of a canvas, so a
+        drag across it can only be expressed as coordinates.
+      -->
+      <canvas id="canvas" width="400" height="260"></canvas>
+      <div>
+        <input id="text-input" type="text" />
+        <div id="hidden-box"></div>
+        <div id="zero-box"></div>
+      </div>
+    </div>
+
+    <!--
+      Shown so a headed run or a screenshot says what the page received. The
+      assertions read `window.__probeEvents`, not this.
+    -->
+    <pre id="log"></pre>
+
+    <script>
+      (function () {
+        const log = [];
+        const el = (id) => document.getElementById(id);
+        const view = el("log");
+
+        const strokes = [];
+
+        /** Everything the page received, in order, for the suite to assert on. */
+        window.__probeEvents = log;
+        /**
+         * Strokes the canvas drew, each an array of points.
+         *
+         * This is the fixture's answer to the spec `README.md` opens with:
+         * one that moved the pointer and then called the application's own
+         * wire-making function, so it passed while no wire was ever drawn by
+         * mouse. Here the only way a stroke appears is if the canvas received
+         * a press, moves with the button held, and a release — so "the drag
+         * drew something" is an assertion about the browser, not about the
+         * calls the library made.
+         */
+        window.__strokes = strokes;
+
+        /** Start a fresh recording, so each test reads only its own events. */
+        window.__clearEvents = function () {
+          log.length = 0;
+          strokes.length = 0;
+          view.textContent = "";
+        };
+
+        function record(event) {
+          const target = event.target;
+          const entry = {
+            type: event.type,
+            target:
+              target && target.id
+                ? target.id
+                : target && target.nodeName
+                  ? target.nodeName.toLowerCase()
+                  : null,
+            ctrlKey: !!event.ctrlKey,
+            shiftKey: !!event.shiftKey,
+            altKey: !!event.altKey,
+            metaKey: !!event.metaKey,
+          };
+
+          if (typeof event.clientX === "number") {
+            // Rounded: the probe's easing and jitter land on fractional
+            // coordinates, and a browser reports them fractionally too. The
+            // assertions are about where the pointer went, not about the
+            // sixth decimal place.
+            entry.x = Math.round(event.clientX);
+            entry.y = Math.round(event.clientY);
+          }
+          if (typeof event.button === "number") {
+            entry.button = event.button;
+            // The one thing a fake cannot invent: during a drag the moves
+            // between press and release must carry the held button in
+            // `buttons`, or a listener never sees a drag.
+            entry.buttons = event.buttons;
+          }
+          if (typeof event.detail === "number") entry.detail = event.detail;
+          if (event.type === "wheel") {
+            entry.deltaX = event.deltaX;
+            entry.deltaY = event.deltaY;
+          }
+          if (typeof event.key === "string") entry.key = event.key;
+          if (event.type === "input") entry.value = target && target.value;
+
+          log.push(entry);
+
+          view.textContent =
+            log.length + " events, last: " + entry.type + (entry.key ? " " + entry.key : "");
+        }
+
+        for (const type of [
+          "mousemove",
+          "mousedown",
+          "mouseup",
+          "click",
+          "dblclick",
+          "contextmenu",
+          "keydown",
+          "keyup",
+          "input",
+        ]) {
+          window.addEventListener(type, record, true);
+        }
+
+        // `passive: false` on purpose: the wheel assertions need a listener
+        // that a scroll optimisation cannot skip, and `preventDefault` keeps
+        // the page from moving under the pointer.
+        window.addEventListener(
+          "wheel",
+          function (event) {
+            record(event);
+            event.preventDefault();
+          },
+          { capture: true, passive: false },
+        );
+
+        // No native menu during the right-click test.
+        window.addEventListener("contextmenu", (event) => event.preventDefault(), true);
+
+        // ---------------------------------------------------------------
+        // A canvas that only draws when it is actually dragged across.
+        // ---------------------------------------------------------------
+        const canvas = el("canvas");
+        const pen = canvas.getContext("2d");
+        let drawing = null;
+
+        function canvasPoint(event) {
+          const box = canvas.getBoundingClientRect();
+          return {
+            x: Math.round(event.clientX - box.left),
+            y: Math.round(event.clientY - box.top),
+          };
+        }
+
+        canvas.addEventListener("mousedown", function (event) {
+          if (event.button !== 0) return;
+          drawing = [canvasPoint(event)];
+          strokes.push(drawing);
+          pen.beginPath();
+          pen.moveTo(drawing[0].x, drawing[0].y);
+        });
+
+        canvas.addEventListener("mousemove", function (event) {
+          // `buttons` and not a flag of our own: a move that does not report
+          // the button as held is not part of a drag, whatever came before
+          // it, and that is the distinction the suite is here to check.
+          if (!drawing || (event.buttons & 1) === 0) return;
+          const point = canvasPoint(event);
+          drawing.push(point);
+          pen.lineTo(point.x, point.y);
+          pen.stroke();
+        });
+
+        window.addEventListener("mouseup", function () {
+          drawing = null;
+        });
+      })();
+    </script>
+  </body>
+</html>

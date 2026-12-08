@@ -9,7 +9,7 @@ and this file is written for someone changing it.
 
 ## Authority order
 
-1. Mechanical gates: `tsc`, `vitest`, the committed-`dist/` check.
+1. Mechanical gates: `tsc`, `vitest`, Playwright, the committed-`dist/` check.
 2. This file.
 3. `README.md`.
 
@@ -47,17 +47,33 @@ the version and the test runner. Do not promote it to a direct dependency.
 
 ## Required gates
 
-Run all three before pushing, never after:
+Run all four before pushing, never after:
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, strict, no ambient type packages
 pnpm test          # 36 unit tests against the PageLike fake, no browser
+pnpm test:browser  # 16 tests driving a real Chromium against a fixture page
 pnpm check-dist    # pnpm build, then: does dist/ match what is committed?
 ```
 
 CI runs exactly these on every push to `main` and every pull request, plus a
-Conventional Commits check on the pull request's subjects.
+Conventional Commits check on the pull request's subjects. The browser suite
+is its own job, after the other three: it costs a ~200 MB Chromium download
+and there is no sense paying for it to confirm a typecheck that already
+failed.
+
+`pnpm test:browser` needs the browser Playwright's installed version pins:
+
+```bash
+pnpm exec playwright install chromium
+```
+
+If that is skipped the runner says `Executable doesn't exist at
+~/.cache/ms-playwright/chromium_headless_shell-<rev>/…`. It means a revision
+is missing from the cache, nothing more — not that the browser cannot run
+here. A cache holding *neighbouring* revisions produces the same message, so
+read the revision number in it before concluding anything.
 
 `"types": []` in `tsconfig.json` is deliberate and should stay. Nothing here
 touches a Node API, and an empty list stops `tsc` pulling in whatever
@@ -88,27 +104,53 @@ Then bump the tag in whatever depends on it.
 
 ## Testing discipline
 
-The tests run against `tests/fake-page.ts`, a recorder implementing the
-`PageLike` methods, and assert on the event stream it captures: how many moves
-a leg produced, where they landed, the easing, the anchor arithmetic, which
-modifiers were held and released, what the trace recorded. That is the right
-shape for this library's own logic and it needs no browser, which is why 36
-tests run in under a second.
+Two suites, and knowing which one a change belongs in is most of the
+discipline.
 
-Be clear about what it therefore does not prove. Nothing in this suite shows
-that a real DOM accepts the emitted sequence as a drag, that `doubleClick`
-coalesces into a `dblclick` rather than two independent clicks, or that
-`press("Control+Z")` arrives with `ctrlKey` set. Those are exactly the bugs
-this library was written to catch, and they are currently invisible to it, for
-the same structural reason as the spec described in `README.md`'s opening. That
-gap is issue #5, filed rather than half-built: a browser-backed suite against
-a static fixture page. Until it exists, a change to the event sequence a
-browser sees is a change this repository cannot verify — say so in the pull
-request instead of implying the green tick covers it.
+**`tests/*.test.ts` — the fake, 36 tests, no browser.** They run against
+`tests/fake-page.ts`, a recorder implementing the `PageLike` methods, and
+assert on the call stream it captures: how many moves a leg produced, where
+they landed, the easing, the anchor arithmetic, which modifiers were held and
+released, what the trace recorded. That is the right shape for this library's
+own arithmetic and it runs in under a second. Keep it browser-free — the
+speed is the point, and a fake that has to be a browser is just a worse
+browser.
+
+**`tests/browser/*.browser.ts` — a real Chromium, 16 tests.** They load
+`tests/browser/fixture.html` over `file://` — a button, a canvas, a text
+input, and a script logging every event the page receives into
+`window.__probeEvents` — and assert on what arrived. The fake can say the
+probe called `mouse.down()` and then forty `mouse.move()`s; only a browser
+says whether that is a drag. So this half owns the questions the fake cannot
+reach: that the moves between press and release carry the held button in
+`buttons`, that the canvas therefore draws; that `doubleClick` coalesces into
+one `dblclick` with `detail: 2` while two spaced clicks do not; that
+`press("Control+Z")` lands as a `keydown` with `ctrlKey` set; that a `wheel`
+delta arrives as a `wheel` event; that an anchored target's computed
+coordinate hits the element a browser laid out, not its neighbour.
+
+The filename suffix is load-bearing. vitest collects `**/*.{test,spec}.ts` by
+default, so the browser specs are `*.browser.ts` and `playwright.config.ts`
+matches on that. Name a browser spec `*.spec.ts` and `pnpm test` will try to
+run it.
+
+Which suite a change needs:
+
+- Arithmetic, option plumbing, trace content → the fake. It is faster and the
+  assertion is more precise.
+- Anything that changes **what a browser sees** — the emitted event sequence,
+  button or modifier state, click counts, where a coordinate lands → the
+  browser suite, as well. That sequence is this library's actual contract,
+  and a green fake suite says nothing about it.
 
 **Jitter and curvature are seeded.** `seed` exists so a failure reproduces. A
 test that depends on randomness without fixing the seed is a test that will
 fail for someone else, once, unreproducibly.
+
+**Browser assertions are about the browser, not the application.** The
+fixture is a bare button, canvas and input on purpose. The moment it grows
+something that resembles a real application's UI, the suite starts testing
+that resemblance, and the project boundary above is gone.
 
 ## Development cycle
 

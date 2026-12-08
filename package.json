@@ -23,6 +23,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:browser": "playwright test",
     "build": "tsc -p tsconfig.build.json",
     "check-dist": "./scripts/check-dist-fresh.sh"
   },
