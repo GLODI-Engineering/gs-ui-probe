@@ -492,11 +492,44 @@ describe("dragging", () => {
 describe("keyboard", () => {
   it("presses a sequence in order", async () => {
     const page = new FakePage();
-    await probeOn(page).press(["Escape", "Control+Z"]);
+    await probeOn(page).press(["Escape", "Control+z"]);
     expect(page.events.filter((e) => e.type === "keypress")).toEqual([
       { type: "keypress", key: "Escape" },
-      { type: "keypress", key: "Control+Z" },
+      { type: "keypress", key: "Control+z" },
     ]);
+  });
+
+  /**
+   * #15. Playwright takes a chord's last segment verbatim, so `"Control+Z"`
+   * presses the character `Z` with Shift up — a pair no keyboard sends. The
+   * probe hands Playwright what a person's fingers would: the letter
+   * lower-case unless Shift is part of the chord. The browser suite checks
+   * what arrives; this checks the string that leaves.
+   */
+  it.each([
+    ["Control+Z", "Control+z"],
+    ["Control+z", "Control+z"],
+    ["Control+s", "Control+s"],
+    ["Meta+Alt+K", "Meta+Alt+k"],
+    ["Control+Shift+Z", "Control+Shift+Z"],
+    ["Shift+Z", "Shift+Z"],
+    // Not chords, or not letters: forwarded untouched.
+    ["Z", "Z"],
+    ["Escape", "Escape"],
+    ["Enter", "Enter"],
+    ["Control+Enter", "Control+Enter"],
+    ["Control+F5", "Control+F5"],
+    ["Control++", "Control++"],
+    ["Control+!", "Control+!"],
+  ])("sends %s as %s", async (written, sent) => {
+    const page = new FakePage();
+    const probe = probeOn(page);
+    await probe.press(written);
+    expect(page.events.filter((e) => e.type === "keypress")).toEqual([
+      { type: "keypress", key: sent },
+    ]);
+    // The trace says what the browser was asked to do, not what was written.
+    expect(probe.trace.format()).toContain(`press ${sent}`);
   });
 
   it("types text", async () => {

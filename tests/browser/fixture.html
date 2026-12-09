@@ -186,6 +186,9 @@
             entry.deltaY = event.deltaY;
           }
           if (typeof event.key === "string") entry.key = event.key;
+          // The physical key, beside the character it produced: a chord's
+          // letter is only realistic if the pair matches what a keyboard sends.
+          if (typeof event.code === "string") entry.code = event.code;
           if (event.type === "input") entry.value = target && target.value;
 
           log.push(entry);

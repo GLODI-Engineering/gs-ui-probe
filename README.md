@@ -164,7 +164,7 @@ try {
 | `dragBy(from, dx, dy)` | |
 | `marquee(from, to)` | rubber-band |
 | `wheel(target, deltaY, deltaX?)` | |
-| `press("Control+z")` or `press(["Escape", "Enter"])` | lower-case the letter of a chord, or see **Testing it** |
+| `press("Control+z")` or `press(["Escape", "Enter"])` | a chord's letter arrives as a keyboard sends it — see **Testing it** |
 | `type(text, {delayMs})` | |
 | `withModifiers(mods, fn)` | held for the duration; every one released even if `fn` throws, and the release never replaces `fn`'s error |
 | `settle(ms?)` | |
@@ -265,8 +265,8 @@ Two suites, for two different questions.
 
 ```sh
 pnpm typecheck
-pnpm test            # 59 unit tests against a recording fake, no browser
-pnpm test:browser    # 24 tests driving a real Chromium
+pnpm test            # 72 unit tests against a recording fake, no browser
+pnpm test:browser    # 27 tests driving a real Chromium
 ```
 
 `PageLike` is the handful of methods this library actually uses, so a fake
@@ -282,9 +282,9 @@ canvas and a text input that logs every event it receives — and asserts on
 what the page got: that the moves between a press and a release carry the
 held button, so a listener sees a drag and the canvas actually draws; that
 `doubleClick` coalesces into one `dblclick` with `detail: 2` while two
-separate clicks do not; that `press("Control+Z")` arrives as a `keydown` with
-`ctrlKey` set; that a `wheel` delta arrives as a `wheel` event rather than
-being swallowed; that a zero-size target is refused, and that the click it
+separate clicks do not; that `press("Control+Z")` arrives as a `keydown` of
+`"z"` with `ctrlKey` set and `shiftKey` clear; that a `wheel` delta arrives as
+a `wheel` event rather than being swallowed; that a zero-size target is refused, and that the click it
 refuses really would have landed on the parent; that a drag which fails after
 its press leaves no button held, so the journey after it reports `buttons: 0`
 and the canvas it crosses draws nothing.
@@ -295,13 +295,16 @@ The first run needs the browser:
 pnpm exec playwright install chromium
 ```
 
-**A sharp edge the browser suite found.** `press("Control+Z")` reaches the
-page as `event.key === "Z"` — uppercase, with `shiftKey` false, which is a
-combination no physical keyboard produces. A handler written as
-`event.key === "z" && event.ctrlKey` therefore does not fire for it. This is
-Playwright's own chord handling; `press` forwards the string unchanged. Write
-the chord as `press("Control+z")` if your handler compares against a
-lowercase key.
+**Chords are sent as a keyboard sends them.** Playwright, given
+`"Control+Z"`, presses the *character* `Z` with Shift up — `event.key === "Z"`
+with `shiftKey` false, a pair no physical keyboard produces, so a handler
+written as `event.key === "z" && event.ctrlKey` never fired for it. `press`
+now lower-cases a chord's final letter unless `Shift` is part of the chord:
+`press("Control+Z")` and `press("Control+z")` both arrive as `key: "z"`,
+`code: "KeyZ"`, and `press("Control+Shift+Z")` arrives as `"Z"` with
+`shiftKey` true, as Ctrl+Shift+Z does on a keyboard (#15). A lone key, a named
+key (`"Enter"`, `"F5"`) and a non-letter are forwarded untouched, and the
+trace shows the chord as sent.
 
 ## Releasing
 

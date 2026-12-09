@@ -128,7 +128,12 @@ export declare class Probe {
     /** Rubber-band from one corner to another. */
     marquee(from: Target, to: Target, options?: DragOptions): Promise<void>;
     wheel(target: Target, deltaY: number, deltaX?: number): Promise<void>;
-    /** `press("Control+Z")`, or a sequence: `press(["Escape", "Enter"])`. */
+    /**
+     * `press("Control+z")`, or a sequence: `press(["Escape", "Enter"])`.
+     *
+     * A chord's letter is sent as a keyboard sends it: `"Control+Z"` presses
+     * `z`, because Shift is not in the chord (#15). See `asKeyboardSends`.
+     */
     press(keys: string | string[]): Promise<void>;
     type(text: string, options?: {
         delayMs?: number;

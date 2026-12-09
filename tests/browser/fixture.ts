@@ -30,6 +30,7 @@ export interface LoggedEvent {
   deltaX?: number;
   deltaY?: number;
   key?: string;
+  code?: string;
   value?: string;
 }
 

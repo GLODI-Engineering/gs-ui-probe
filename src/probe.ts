@@ -244,10 +244,16 @@ export class Probe {
     });
   }
 
-  /** `press("Control+Z")`, or a sequence: `press(["Escape", "Enter"])`. */
+  /**
+   * `press("Control+z")`, or a sequence: `press(["Escape", "Enter"])`.
+   *
+   * A chord's letter is sent as a keyboard sends it: `"Control+Z"` presses
+   * `z`, because Shift is not in the chord (#15). See `asKeyboardSends`.
+   */
   async press(keys: string | string[]): Promise<void> {
     const list = Array.isArray(keys) ? keys : [keys];
-    for (const key of list) {
+    for (const written of list) {
+      const key = asKeyboardSends(written);
       await this.trace.record({ kind: "press", key }, async () => {
         await this.page.keyboard.press(key);
         await this.settle();
@@ -429,4 +435,40 @@ export class Probe {
     }
     this.cursor = to;
   }
+}
+
+/**
+ * A chord as a physical keyboard would send it (#15).
+ *
+ * Playwright takes the segment after a chord's last `+` verbatim, and an
+ * upper-case letter there is the *character* `Z`: `"Control+Z"` reaches the
+ * page as `key: "Z"` with `shiftKey: false`, a pair no keyboard produces, so
+ * a handler testing `event.key === "z"` never fires. A person's Ctrl+Z is
+ * `"z"`; only Ctrl+Shift+Z is `"Z"`, and Playwright already produces that
+ * from `"Control+Shift+Z"` or `"Control+Shift+z"`.
+ *
+ * So the final segment is lower-cased when it is a single letter `A`–`Z`
+ * and `Shift` is not among the chord's other segments. Everything else —
+ * a lone key (`"Z"` is not a chord), a named key (`"Enter"`, `"F5"`), a
+ * non-letter (`"+"`, `"!"`) — is forwarded untouched. The split mirrors
+ * Playwright's own: a `+` that starts a segment is the key, not a separator,
+ * so `"Control++"` is Control and `+`.
+ */
+function asKeyboardSends(chord: string): string {
+  const segments: string[] = [];
+  let building = "";
+  for (const char of chord) {
+    if (char === "+" && building) {
+      segments.push(building);
+      building = "";
+    } else {
+      building += char;
+    }
+  }
+  segments.push(building);
+
+  const key = segments.at(-1) ?? "";
+  const held = segments.slice(0, -1);
+  if (held.length === 0 || held.includes("Shift") || !/^[A-Z]$/.test(key)) return chord;
+  return chord.slice(0, -1) + key.toLowerCase();
 }
