@@ -15,40 +15,57 @@ test.beforeEach(async ({ page }) => {
   await openFixture(page);
 });
 
-test('press("Control+Z") arrives as a keydown with ctrlKey set', async ({ page }) => {
+/**
+ * #15. What a chord's letter looks like on arrival. A person pressing Ctrl+Z
+ * sends `key: "z"`, `code: "KeyZ"`, `shiftKey: false`; Ctrl+Shift+Z sends
+ * `"Z"` with `shiftKey: true`. Playwright, given `"Control+Z"`, sends `"Z"`
+ * with Shift up — so a handler written as `event.key === "z"` never fires.
+ * The README's chords are the cases, plus the capital that used to misfire.
+ */
+for (const [written, key, code] of [
+  ["Control+z", "z", "KeyZ"],
+  ["Control+Z", "z", "KeyZ"],
+  ["Control+s", "s", "KeyS"],
+] as const) {
+  test(`press("${written}") arrives as a keyboard sends Ctrl+${key}`, async ({ page }) => {
+    const probe = new Probe(page, { settleMs: 5 });
+    await clearEvents(page);
+    await probe.press(written);
+
+    const events = await loggedEvents(page);
+    expect(events.map((event) => [event.type, event.key, event.code])).toEqual([
+      ["keydown", "Control", "ControlLeft"],
+      ["keydown", key, code],
+      ["keyup", key, code],
+      ["keyup", "Control", "ControlLeft"],
+    ]);
+
+    const [, chord] = events;
+    expect(chord).toMatchObject({ ctrlKey: true, shiftKey: false, altKey: false, metaKey: false });
+
+    // Nothing left held: the following keystroke is not silently a chord.
+    await clearEvents(page);
+    await probe.press("a");
+    const after = await loggedEvents(page);
+    expect(after.every((event) => !event.ctrlKey && !event.shiftKey)).toBe(true);
+  });
+}
+
+test('press("Control+Shift+Z") keeps the capital, because Shift is down', async ({ page }) => {
   const probe = new Probe(page, { settleMs: 5 });
   await clearEvents(page);
-  await probe.press("Control+Z");
+  await probe.press("Control+Shift+Z");
 
   const events = await loggedEvents(page);
-  expect(events.map((event) => [event.type, event.key])).toEqual([
-    ["keydown", "Control"],
-    // Uppercase, and with `shiftKey` false — see the assertion below.
-    ["keydown", "Z"],
-    ["keyup", "Z"],
-    ["keyup", "Control"],
+  expect(events.map((event) => [event.type, event.key, event.code])).toEqual([
+    ["keydown", "Control", "ControlLeft"],
+    ["keydown", "Shift", "ShiftLeft"],
+    ["keydown", "Z", "KeyZ"],
+    ["keyup", "Z", "KeyZ"],
+    ["keyup", "Shift", "ShiftLeft"],
+    ["keyup", "Control", "ControlLeft"],
   ]);
-
-  const [, chord] = events;
-  expect(chord?.ctrlKey).toBe(true);
-  expect(chord?.metaKey).toBe(false);
-
-  // Pinned deliberately, because it is a surprise worth not re-discovering:
-  // the key reaching the page is `"Z"`, while `shiftKey` is false. A person
-  // pressing Ctrl+Z produces `"z"` with `shiftKey` false, and a handler
-  // written as `event.key === "z"` therefore does not fire for this chord.
-  // Nothing in the fake suite could see it: the fake stores the whole
-  // `"Control+Z"` string and never splits it. Issue filed; the behaviour is
-  // Playwright's, and changing what this library forwards is a separate
-  // decision from testing it.
-  expect(chord?.shiftKey).toBe(false);
-  expect(chord?.key).not.toBe("z");
-
-  // Nothing left held: the following keystroke is not silently a chord.
-  await clearEvents(page);
-  await probe.press("a");
-  const after = await loggedEvents(page);
-  expect(after.every((event) => !event.ctrlKey)).toBe(true);
+  expect(events[2]).toMatchObject({ ctrlKey: true, shiftKey: true });
 });
 
 test("a press sequence arrives in order, each key released", async ({ page }) => {
