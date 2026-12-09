@@ -11,6 +11,21 @@
  */
 import { type Point, type Target } from "./geometry.js";
 import { type Action, Trace } from "./trace.js";
+/**
+ * How long a press waits for a cover over its target to clear, by default.
+ *
+ * Long enough to outlast the transient covers a UI puts up between two
+ * actions — a modal or a menu fading out, a toast sliding away, a loading
+ * veil lifting — which take 150–500 ms in the usual design systems, with
+ * about three times the longest of those to spare on a slow CI runner.
+ * Short enough that a cover which is not going away is reported while the
+ * step that met it is still the obvious suspect. It is only ever spent on a press that would
+ * otherwise land on something else; an uncovered target costs one round trip
+ * and no wait at all.
+ */
+export declare const DEFAULT_COVERED_WAIT_MS = 1500;
+/** How often a covered target is asked again while waiting. */
+export declare const COVERED_POLL_MS = 50;
 export type MouseButton = "left" | "right" | "middle";
 export type Modifier = "Alt" | "Control" | "Meta" | "Shift";
 /** The slice of Playwright's `Page` this library actually uses. */
@@ -70,6 +85,16 @@ export interface ProbeOptions {
     seed?: number;
     /** Delay between keystrokes when typing. Default 20 ms. */
     typeDelayMs?: number;
+    /**
+     * How long a press waits for whatever covers its target to clear before it
+     * is refused with `TargetCoveredError`. Default 1500 ms; see
+     * `DEFAULT_COVERED_WAIT_MS` for why. `0` asks once and refuses at once.
+     *
+     * There is no setting that turns the check off: a press that lands on
+     * another element and reports success is the one outcome ruled out (#19).
+     * To press whatever is at a position, aim at the position.
+     */
+    coveredWaitMs?: number;
     /** Called with each action as it is recorded. */
     onAction?: (action: Action) => void;
 }
@@ -218,6 +243,34 @@ export declare class Probe {
      * the `clickCount` they pass to both calls.
      */
     private withButtonHeld;
+    /**
+     * Travel to `target` and make sure a press there would reach it (#19).
+     *
+     * Asks the page what is at the point — the target or anything inside it is
+     * a hit — and, while something else is, waits for it to clear, polling
+     * every `COVERED_POLL_MS` up to `coveredWaitMs`. Then refuses with
+     * `TargetCoveredError`, naming what is there. Nothing is pressed on that
+     * path; the pointer has travelled, as a person's would before noticing.
+     *
+     * Asked *after* the journey, immediately before the press, because that is
+     * the moment the answer is about: a tooltip opened by the hover on the way
+     * in covers the target as surely as a modal does. Each poll resolves the
+     * target again, since whatever was covering it may also have moved it.
+     *
+     * Only presses check. `click`, `doubleClick`, `rightClick` and the start
+     * of a drag press on the target, and a press that lands elsewhere is the
+     * lie this exists to stop. `moveTo` and `wheel` press nothing. A drag's
+     * *destination* is not checked: what is under the pointer at the end of a
+     * drag is very often the drag's own preview, which follows the pointer and
+     * is by design in front of the drop target, so a check there would refuse
+     * drags that work.
+     *
+     * Only element targets with an `evaluate` (a `Locator`, an `ElementHandle`)
+     * can be asked, and only when the point is inside the element's box — see
+     * `missedBy`. A point or a function target is never checked: aiming where
+     * no element is, is half of what this library is for.
+     */
+    private reachToPress;
     /** Pause, the way a person pauses between actions. */
     settle(ms?: number): Promise<void>;
     private travel;

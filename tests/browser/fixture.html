@@ -78,6 +78,40 @@
         height: 20px;
         background: #c33;
       }
+      /*
+        The covered family (#19). Each has an ordinary, non-zero box, so no
+        box arithmetic can tell that a click at its centre lands elsewhere;
+        only asking the page what is at that point can.
+
+        Clipped away at 40 x 40: the box is whole, the painted area is
+        nothing, and the click goes to the parent.
+      */
+      #clipped-box {
+        width: 40px;
+        height: 40px;
+        background: #3c3;
+        clip-path: inset(50%);
+      }
+      /* A button whose centre is a child element: a hit on the child is a
+         hit on the button. */
+      #labelled-button {
+        padding: 0;
+      }
+      #button-label {
+        display: inline-block;
+        padding: 10px 24px;
+      }
+      /*
+        A full-page cover, off until a test turns it on. With
+        `pointer-events: none` added it is painted but transparent to the
+        pointer, which the hit test must not refuse.
+      */
+      #veil {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.2);
+      }
       #log {
         position: fixed;
         right: 0;
@@ -110,8 +144,12 @@
         <div id="flat-box"></div>
         <div id="scaled-box"></div>
         <div id="sliver-box"></div>
+        <div id="clipped-box"></div>
+        <button id="labelled-button" type="button"><span id="button-label">Label</span></button>
       </div>
     </div>
+
+    <div id="veil"></div>
 
     <!--
       Shown so a headed run or a screenshot says what the page received. The

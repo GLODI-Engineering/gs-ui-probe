@@ -131,8 +131,23 @@ export declare function isAimableBox(box: BoxLike): boolean;
  * down, and `drag` releases it before the error travels on (#18) — the page
  * is left with a press and a release it did not ask for, which is still far
  * cheaper than a button every later action believes is held.
+ *
+ * A whole box can still be unhittable — clipped away, or under a cover.
+ * That is not decided here, from the box, but by the hit test a press runs
+ * against the page just before pressing (`TargetCoveredError`, #19).
  */
 export declare function resolveTarget(target: Target, label?: string): Promise<Point>;
+/**
+ * A resolved target, with the element and box it came from when it came from
+ * one — what the hit test before a press needs (#19).
+ */
+export interface Aim {
+    point: Point;
+    element?: HasBoundingBox;
+    box?: BoxLike;
+}
+/** `resolveTarget`, keeping the element and its box. */
+export declare function resolveAim(target: Target, label?: string): Promise<Aim>;
 /** Describe a target for a trace line, without touching the page. */
 export declare function describeTarget(target: Target, fallback?: string): string;
 export declare function distance(a: Point, b: Point): number;
