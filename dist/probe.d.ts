@@ -133,8 +133,52 @@ export declare class Probe {
     type(text: string, options?: {
         delayMs?: number;
     }): Promise<void>;
-    /** Hold modifiers for the duration of `body`, releasing them even if it throws. */
+    /**
+     * Hold modifiers for the duration of `body`, releasing every one of them
+     * even if it throws.
+     *
+     * ## Why a `finally` was not enough
+     *
+     * A modifier left held is the keyboard's version of the button `#18` was
+     * about, and this library is what the rest of the project uses to verify a
+     * UI, so it is not cosmetic: the action that failed says so, while every
+     * later step of the scenario arrives shifted and quietly reports something
+     * other than what it tested. The release loop used to sit in a `finally`,
+     * which gets both halves of that wrong (#24):
+     *
+     * - **A `finally` aborts on the first throw.** Releasing `["Shift",
+     *   "Control"]` starts with `Control`; if that `keyboard.up` rejects,
+     *   `Shift` is never even attempted. So the release of each modifier is
+     *   independent now — `releaseHeld` attempts all of them.
+     * - **A throwing `finally` discards the exception in flight.** When `body`
+     *   failed *and* the release then failed, the caller used to see the
+     *   `keyboard.up` error: no `TargetHasNoAreaError` to branch on, no
+     *   message, no `probeAction` annotation. So the failing path swallows a
+     *   release failure, exactly as `withButtonHeld` does, and the success
+     *   path does not — a release that fails when nothing else did is the only
+     *   news there is and propagates.
+     *
+     * Same shape as `withButtonHeld`, including where the presses sit: a
+     * modifier whose `keyboard.down` never landed is not released, because a
+     * `keyup` for a `keydown` the page never saw is an event of this library's
+     * own invention. The ones already down at that point *are* released — they
+     * are held, and that is the damage this method exists to prevent.
+     *
+     * **If several releases fail**, the caller sees the first failure in
+     * release order — the last modifier pressed — after every modifier has
+     * been attempted. One call raises one error, and these failures are
+     * near-always one cause (a page that closed or navigated) reported several
+     * times, so the earliest is the closest witness to it; the later ones are
+     * dropped rather than queued behind it.
+     */
     withModifiers<T>(modifiers: Modifier[], body: () => Promise<T>): Promise<T>;
+    /**
+     * Release `held` in reverse order, attempting every one of them whatever
+     * the others do, and raise the first refusal.
+     */
+    private releaseHeld;
+    /** `releaseHeld`, on a path that already has an error worth more. */
+    private releaseQuietly;
     /**
      * Hold a mouse button for the duration of `body`, releasing it even if it
      * throws.

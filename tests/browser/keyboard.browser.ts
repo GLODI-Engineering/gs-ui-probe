@@ -6,7 +6,9 @@
  * and that sequence — not the string — is what application code reads.
  */
 import { expect, test } from "@playwright/test";
-import { Probe } from "../../src/index.js";
+import type { Page } from "@playwright/test";
+import { Probe, TargetNotVisibleError, isTracedError } from "../../src/index.js";
+import type { PageLike } from "../../src/index.js";
 import { clearEvents, loggedEvents, openFixture } from "./fixture.js";
 
 test.beforeEach(async ({ page }) => {
@@ -111,4 +113,93 @@ test("the trace records what the browser was actually asked to do", async ({ pag
   expect(
     (await loggedEvents(page)).filter((event) => event.type === "click" || event.type === "keydown"),
   ).toHaveLength(2);
+});
+
+/**
+ * The last two are #24: what the page believes is still *held* after a
+ * release that failed.
+ *
+ * A browser does not refuse a `keyboard.up` of its own accord, so the
+ * failure is injected — a `PageLike` wrapping the real page, which releases
+ * the key and then reports a failure, the way a page that navigates or
+ * closes as the release lands does. Everything after the injection is
+ * Chromium: which keyups it received, and what modifier flags it puts on the
+ * next action. That second part is the half the fake cannot reach, and it is
+ * the entire cost of the bug — not the action that failed, but a later,
+ * innocent one arriving shifted, which in this library's own use means every
+ * subsequent step of a scenario quietly lies.
+ */
+function wedgedRelease(page: Page, wedged: string): PageLike {
+  return {
+    mouse: page.mouse,
+    // Written out rather than spread: `page.keyboard` is a class instance,
+    // and spreading one copies no methods.
+    keyboard: {
+      press: (key, options) => page.keyboard.press(key, options),
+      down: (key) => page.keyboard.down(key),
+      up: async (key) => {
+        await page.keyboard.up(key);
+        if (key === wedged) throw new Error(`the ${key} release reported a failure`);
+      },
+      type: (text, options) => page.keyboard.type(text, options),
+      insertText: (text) => page.keyboard.insertText(text),
+    },
+    waitForTimeout: (ms) => page.waitForTimeout(ms),
+  };
+}
+
+test("a release that fails still releases the other modifiers", async ({ page }) => {
+  const probe = new Probe(wedgedRelease(page, "Control"), { settleMs: 5 });
+  await clearEvents(page);
+
+  // The click itself works, so the failing release is the only thing wrong
+  // and the caller is told about it rather than left guessing.
+  const failure = await probe
+    .click(page.locator("#target-button"), { modifiers: ["Shift", "Control"] })
+    .catch((error: unknown) => error);
+  expect((failure as Error).message).toContain("the Control release reported a failure");
+
+  // Both releases were attempted: `Control` first, then the one the old
+  // `finally` abandoned the moment `Control` threw.
+  expect((await loggedEvents(page)).filter((e) => e.type === "keyup").map((e) => e.key)).toEqual([
+    "Control",
+    "Shift",
+  ]);
+
+  // And the assertion no fake can make: the next click is an ordinary click.
+  // With `Shift` still held it arrives as a shift-click, and a UI that
+  // shift-clicks to extend a selection does something else entirely.
+  await clearEvents(page);
+  await new Probe(page, { settleMs: 5 }).click(page.locator("#target-button"));
+  const [next] = (await loggedEvents(page)).filter((e) => e.type === "click");
+  expect(next).toMatchObject({ shiftKey: false, ctrlKey: false });
+});
+
+test("the action's own failure survives a release that fails after it", async ({ page }) => {
+  const probe = new Probe(wedgedRelease(page, "Control"), { settleMs: 5 });
+  await clearEvents(page);
+
+  // `#hidden-box` is `display: none`, so the drag fails while resolving its
+  // destination — after the press, with both modifiers held: the one page
+  // state that reaches both faults at once.
+  const failure = await probe
+    .drag({ x: 150, y: 150 }, page.locator("#hidden-box"), { modifiers: ["Shift", "Control"] })
+    .catch((error: unknown) => error);
+
+  // A throwing `finally` discards the exception in flight, so this used to
+  // be the release's plain `Error` — losing the class a caller branches on
+  // and the annotation #21 exists to attach.
+  expect(failure).toBeInstanceOf(TargetNotVisibleError);
+  expect(isTracedError(failure) && failure.probeAction.action.kind).toBe("drag");
+
+  expect((await loggedEvents(page)).filter((e) => e.type === "keyup").map((e) => e.key)).toEqual([
+    "Control",
+    "Shift",
+  ]);
+
+  // Nothing left held — not the modifiers, and not the button either (#18).
+  await clearEvents(page);
+  await new Probe(page, { settleMs: 5 }).click(page.locator("#target-button"));
+  const [click] = (await loggedEvents(page)).filter((e) => e.type === "click");
+  expect(click).toMatchObject({ shiftKey: false, ctrlKey: false, buttons: 0, detail: 1 });
 });

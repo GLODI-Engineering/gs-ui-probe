@@ -52,8 +52,8 @@ Run all four before pushing, never after:
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, strict, no ambient type packages
-pnpm test          # 54 unit tests against the PageLike fake, no browser
-pnpm test:browser  # 22 tests driving a real Chromium against a fixture page
+pnpm test          # 59 unit tests against the PageLike fake, no browser
+pnpm test:browser  # 24 tests driving a real Chromium against a fixture page
 pnpm check-dist    # pnpm build, then: does dist/ match what is committed?
 ```
 
@@ -108,7 +108,7 @@ Then bump the tag in whatever depends on it.
 Two suites, and knowing which one a change belongs in is most of the
 discipline.
 
-**`tests/*.test.ts` — the fake, 54 tests, no browser.** They run against
+**`tests/*.test.ts` — the fake, 59 tests, no browser.** They run against
 `tests/fake-page.ts`, a recorder implementing the `PageLike` methods, and
 assert on the call stream it captures: how many moves a leg produced, where
 they landed, the easing, the anchor arithmetic, which modifiers were held and
@@ -117,7 +117,7 @@ own arithmetic and it runs in under a second. Keep it browser-free — the
 speed is the point, and a fake that has to be a browser is just a worse
 browser.
 
-**`tests/browser/*.browser.ts` — a real Chromium, 22 tests.** They load
+**`tests/browser/*.browser.ts` — a real Chromium, 24 tests.** They load
 `tests/browser/fixture.html` over `file://` — a button, a canvas, a text
 input, and a script logging every event the page receives into
 `window.__probeEvents` — and assert on what arrived. The fake can say the
