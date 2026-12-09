@@ -33,6 +33,20 @@ pull request body.
 Finish this repository's open pull request before starting new work in it, so review has one
 thing to hold at a time.
 
+## Copyright and the contributor licence
+
+The copyright in this project is held by GLODI-Engineering, which is what allows the project to be
+licensed as a whole.
+
+If you are contributing from outside GLODI-Engineering, you must agree to the
+[Contributor License Agreement](CLA.md) before your pull request can be merged. It is a **licence
+grant, not an assignment** — you keep the copyright in what you write, and you grant
+GLODI-Engineering permission to license it, including under terms other than the one this
+repository currently carries.
+
+Agreeing takes one comment on your pull request; `CLA.md` says what to write. One agreement covers
+your later contributions too.
+
 ## What belongs here
 
 `Probe` stays generic: it knows about pointers, keys and targets, and nothing about any
