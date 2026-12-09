@@ -1,4 +1,6 @@
-export { Probe } from "./probe.js";
+export { DEFAULT_COVERED_WAIT_MS, Probe } from "./probe.js";
+export { TargetCoveredError } from "./hit.js";
+export type { HitMiss, HitTestable } from "./hit.js";
 export type {
   ClickOptions,
   DragOptions,

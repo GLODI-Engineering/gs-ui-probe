@@ -1,0 +1,134 @@
+/**
+ * Would a press at this point reach this element? Asked of the page (#19).
+ *
+ * `resolveTarget` decides where to aim from the box the page reports, and
+ * #16 made it refuse a box with no area. Some boxes are whole and still
+ * cannot be hit: an element clipped to nothing by `clip-path`, or one under a
+ * modal, a toast, a drag preview or a loading veil that is still up. The box
+ * says nothing about either, so the only instrument is a hit test — the same
+ * one the browser is about to run on the press — and that means asking the
+ * page.
+ *
+ * The idea is borrowed from Playwright's actionability check on
+ * `locator.click()`; the API is not. This library still makes its own pointer
+ * journey, and only asks the page one question before pressing.
+ */
+function canHitTest(value) {
+    return typeof value.evaluate === "function";
+}
+/**
+ * Runs in the page, so it must stand alone: no closure, no imports.
+ *
+ * The point arrives relative to the element's own box rather than as a
+ * viewport coordinate, because the box `boundingBox()` reports is in the top
+ * frame's viewport and `elementFromPoint` works in the element's own frame.
+ * Re-reading the box here and adding the offset is right in either.
+ */
+function pressLandsOn(element, at) {
+    const rect = element.getBoundingClientRect();
+    const x = rect.left + at.dx;
+    const y = rect.top + at.dy;
+    // The element's own tree: `document.elementFromPoint` stops at the
+    // outermost shadow host, which is never a target inside a shadow root.
+    const root = element.getRootNode();
+    const scope = typeof root.elementFromPoint === "function" ? root : element.ownerDocument;
+    const found = scope.elementFromPoint(x, y);
+    // The target or anything inside it — a button's label is the button.
+    // Walked by hand rather than with `contains` so a hit inside the target's
+    // own shadow root counts too. `pointer-events: none` needs no rule here:
+    // `elementFromPoint` skips such an element, exactly as the press does.
+    for (let node = found; node; node = node.parentNode ?? node.host ?? null) {
+        if (node === element)
+            return null;
+    }
+    if (!found)
+        return { covering: null, contains: false };
+    const name = (of) => {
+        let text = of.localName;
+        if (of.id)
+            text += `#${of.id}`;
+        for (const cls of Array.from(of.classList).slice(0, 3))
+            text += `.${cls}`;
+        return text;
+    };
+    // A bare `div` says little; its parent usually says what it belongs to.
+    let covering = name(found);
+    if (!found.id && found.classList.length === 0 && found.parentElement) {
+        covering = `${name(found.parentElement)} > ${covering}`;
+    }
+    return { covering, contains: found.contains(element) };
+}
+/**
+ * Ask the page whether a press at `point` would reach `element`.
+ *
+ * `null` means it would, or that there is nothing to ask:
+ *
+ * - the target cannot run code in the page (a hand-written `HasBoundingBox`),
+ * - or `point` is not inside the box — an offset or an edge anchor aimed
+ *   beside the element, at a position the caller worked out. The box is
+ *   half-open, like the browser's own hit testing: the `right` and `bottom`
+ *   edges are the first pixel past the element, so a point there belongs to
+ *   whatever is next to it and is not this check's business.
+ */
+export async function missedBy(element, box, point) {
+    if (!canHitTest(element))
+        return null;
+    const dx = point.x - box.x;
+    const dy = point.y - box.y;
+    if (!(dx >= 0 && dy >= 0 && dx < box.width && dy < box.height))
+        return null;
+    return await element.evaluate(pressLandsOn, { dx, dy });
+}
+/**
+ * A press would land on something other than the target, and still did once
+ * the wait for it to clear ran out.
+ *
+ * Refused rather than noted, for the same reason as `TargetHasNoAreaError`:
+ * the press would arrive on another element and be reported as a success,
+ * and the assertion that fails is several steps later for no stated reason.
+ *
+ * Not a `TargetNotVisibleError`. The target is rendered and has a box; what
+ * is wrong is in front of it, or clipping it, and the fix is different —
+ * wait for, or dismiss, whatever is there.
+ */
+export class TargetCoveredError extends Error {
+    /** What the press would have reached — see `HitMiss.covering`. */
+    covering;
+    /** Whether `covering` contains the target, rather than lying over it. */
+    contains;
+    /** The viewport point that was tested, unrounded. */
+    point;
+    /** How long the probe waited for it to clear before refusing: its `coveredWaitMs`. */
+    waitedMs;
+    constructor(label, miss, point, waitedMs) {
+        const at = `(${Math.round(point.x)}, ${Math.round(point.y)})`;
+        const waited = waitedMs > 0 ? `, and still would after waiting ${waitedMs} ms` : "";
+        let message;
+        if (miss.covering === null) {
+            message =
+                `Cannot press on ${label}: a press at ${at} would reach no element${waited}. ` +
+                    "The point is outside the viewport; this library does not scroll, so bring " +
+                    "the target into view first.";
+        }
+        else if (miss.contains) {
+            message =
+                `Cannot press on ${label}: a press at ${at} would reach ${miss.covering}, which ` +
+                    `contains it${waited}. The target is not hit at that point — clipped by ` +
+                    "`clip-path` or `overflow`, `visibility: hidden`, or `pointer-events: none` — " +
+                    "so the press would land on its container and be reported as a success.";
+        }
+        else {
+            message =
+                `Cannot press on ${label}: a press at ${at} would reach ${miss.covering}, which ` +
+                    `covers it${waited}. Wait for it to go, or dismiss it, before acting. To press ` +
+                    "whatever is at that point regardless, aim at the point rather than the element.";
+        }
+        super(message);
+        this.name = "TargetCoveredError";
+        this.covering = miss.covering;
+        this.contains = miss.contains;
+        this.point = point;
+        this.waitedMs = waitedMs;
+    }
+}
+//# sourceMappingURL=hit.js.map

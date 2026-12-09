@@ -254,27 +254,47 @@ function aimInBox(box: BoxLike, anchor: Anchor | undefined, label: string): Poin
  * down, and `drag` releases it before the error travels on (#18) — the page
  * is left with a press and a release it did not ask for, which is still far
  * cheaper than a button every later action believes is held.
+ *
+ * A whole box can still be unhittable — clipped away, or under a cover.
+ * That is not decided here, from the box, but by the hit test a press runs
+ * against the page just before pressing (`TargetCoveredError`, #19).
  */
 export async function resolveTarget(target: Target, label = "target"): Promise<Point> {
+  return (await resolveAim(target, label)).point;
+}
+
+/**
+ * A resolved target, with the element and box it came from when it came from
+ * one — what the hit test before a press needs (#19).
+ */
+export interface Aim {
+  point: Point;
+  element?: HasBoundingBox;
+  box?: BoxLike;
+}
+
+/** `resolveTarget`, keeping the element and its box. */
+export async function resolveAim(target: Target, label = "target"): Promise<Aim> {
   if (typeof target === "function") {
-    return await target();
+    return { point: await target() };
   }
   if (isAnchored(target)) {
     const box = await target.element.boundingBox();
     if (!box) throw new TargetNotVisibleError(target.as ?? label);
     const base = aimInBox(box, target.anchor, target.as ?? label);
     return {
-      x: base.x + (target.offset?.x ?? 0),
-      y: base.y + (target.offset?.y ?? 0),
+      point: { x: base.x + (target.offset?.x ?? 0), y: base.y + (target.offset?.y ?? 0) },
+      element: target.element,
+      box,
     };
   }
   if (hasBoundingBox(target)) {
     const box = await target.boundingBox();
     if (!box) throw new TargetNotVisibleError(label);
-    return aimInBox(box, "center", label);
+    return { point: aimInBox(box, "center", label), element: target, box };
   }
   if (isPoint(target)) {
-    return { x: target.x, y: target.y };
+    return { point: { x: target.x, y: target.y } };
   }
   throw new TypeError(`Not a target: ${String(target)}`);
 }

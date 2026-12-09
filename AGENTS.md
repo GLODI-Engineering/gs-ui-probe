@@ -40,7 +40,10 @@ Two consequences worth stating, because both are tempting:
 - `PageLike` stays the smallest interface this library actually calls. It
   exists so a recording fake substitutes for a browser in the tests; every
   method added to it is a method that fake must grow, and a reason the next
-  consumer's page object might not fit.
+  consumer's page object might not fit. The hit test of #19 added nothing to
+  it: the question is about one element, so it is asked through the target's
+  own `evaluate` (a `Locator` has one), and the fake's `fakeElement` grew
+  that instead.
 
 Playwright is a **peer** dependency on purpose: the consumer owns the browser,
 the version and the test runner. Do not promote it to a direct dependency.
@@ -52,8 +55,8 @@ Run all four before pushing, never after:
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, strict, no ambient type packages
-pnpm test          # 72 unit tests against the PageLike fake, no browser
-pnpm test:browser  # 27 tests driving a real Chromium against a fixture page
+pnpm test          # 84 unit tests against the PageLike fake, no browser
+pnpm test:browser  # 33 tests driving a real Chromium against a fixture page
 pnpm check-dist    # pnpm build, then: does dist/ match what is committed?
 ```
 
@@ -108,7 +111,7 @@ Then bump the tag in whatever depends on it.
 Two suites, and knowing which one a change belongs in is most of the
 discipline.
 
-**`tests/*.test.ts` — the fake, 72 tests, no browser.** They run against
+**`tests/*.test.ts` — the fake, 84 tests, no browser.** They run against
 `tests/fake-page.ts`, a recorder implementing the `PageLike` methods, and
 assert on the call stream it captures: how many moves a leg produced, where
 they landed, the easing, the anchor arithmetic, which modifiers were held and
@@ -117,7 +120,7 @@ own arithmetic and it runs in under a second. Keep it browser-free — the
 speed is the point, and a fake that has to be a browser is just a worse
 browser.
 
-**`tests/browser/*.browser.ts` — a real Chromium, 27 tests.** They load
+**`tests/browser/*.browser.ts` — a real Chromium, 33 tests.** They load
 `tests/browser/fixture.html` over `file://` — a button, a canvas, a text
 input, and a script logging every event the page receives into
 `window.__probeEvents` — and assert on what arrived. The fake can say the
@@ -131,7 +134,12 @@ one `dblclick` with `detail: 2` while two spaced clicks do not; that
 delta arrives as a `wheel` event; that an anchored target's computed
 coordinate hits the element a browser laid out, not its neighbour; that a
 zero-size element is refused rather than clicked through, which only a
-browser can establish, because only a browser reports a box for one (#16).
+browser can establish, because only a browser reports a box for one (#16); and that a target with a whole box
+which a press would still miss — clipped away, or under a cover — is refused
+naming what is there, while a hit on its descendant or through a
+`pointer-events: none` cover is not (#19). The fake's elements answer the
+hit test from a script, so they can only check *when* it is asked; whether
+the answer agrees with where Chromium delivers the press is the browser's.
 
 The filename suffix is load-bearing. vitest collects `**/*.{test,spec}.ts` by
 default, so the browser specs are `*.browser.ts` and `playwright.config.ts`

@@ -1,4 +1,6 @@
-export { Probe } from "./probe.js";
+export { DEFAULT_COVERED_WAIT_MS, Probe } from "./probe.js";
+export { TargetCoveredError } from "./hit.js";
+export type { HitMiss, HitTestable } from "./hit.js";
 export type { ClickOptions, DragOptions, Modifier, MouseButton, PageLike, ProbeOptions, } from "./probe.js";
 export { anchorPoint, describeTarget, distance, isAimableBox, isPoint, resolveTarget, TargetHasNoAreaError, TargetNotVisibleError, } from "./geometry.js";
 export type { Anchor, AnchoredTarget, BoxLike, HasBoundingBox, Point, Target, } from "./geometry.js";

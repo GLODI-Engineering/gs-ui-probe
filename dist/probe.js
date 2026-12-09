@@ -9,9 +9,25 @@
  * "place a component", "wire these two ports" — belongs in a layer above
  * this one, written in terms of these primitives.
  */
-import { describeTarget, distance, resolveTarget, } from "./geometry.js";
+import { describeTarget, distance, resolveAim, resolveTarget, } from "./geometry.js";
+import { TargetCoveredError, missedBy } from "./hit.js";
 import { DEFAULT_MAX_STEPS, DEFAULT_STEP_PX, jitter, makeRandom, pathBetween } from "./motion.js";
 import { Trace } from "./trace.js";
+/**
+ * How long a press waits for a cover over its target to clear, by default.
+ *
+ * Long enough to outlast the transient covers a UI puts up between two
+ * actions — a modal or a menu fading out, a toast sliding away, a loading
+ * veil lifting — which take 150–500 ms in the usual design systems, with
+ * about three times the longest of those to spare on a slow CI runner.
+ * Short enough that a cover which is not going away is reported while the
+ * step that met it is still the obvious suspect. It is only ever spent on a press that would
+ * otherwise land on something else; an uncovered target costs one round trip
+ * and no wait at all.
+ */
+export const DEFAULT_COVERED_WAIT_MS = 1500;
+/** How often a covered target is asked again while waiting. */
+export const COVERED_POLL_MS = 50;
 export class Probe {
     trace;
     page;
@@ -28,6 +44,7 @@ export class Probe {
             curvePx: options.curvePx ?? 0,
             seed: options.seed ?? 1,
             typeDelayMs: options.typeDelayMs ?? 20,
+            coveredWaitMs: options.coveredWaitMs ?? DEFAULT_COVERED_WAIT_MS,
         };
         this.random = makeRandom(this.options.seed);
         this.trace = new Trace(options.onAction);
@@ -54,8 +71,7 @@ export class Probe {
     async click(target, options = {}) {
         const button = options.button;
         await this.trace.record({ kind: "click", to: describeTarget(target), ...(button ? { button } : {}) }, async () => {
-            const aim = jitter(await resolveTarget(target), this.options.jitterPx, this.random);
-            await this.travel(aim);
+            await this.reachToPress(target);
             await this.withModifiers(options.modifiers ?? [], async () => {
                 await this.page.mouse.down({
                     button: options.button ?? "left",
@@ -71,8 +87,7 @@ export class Probe {
     }
     async doubleClick(target, options = {}) {
         await this.trace.record({ kind: "doubleClick", to: describeTarget(target) }, async () => {
-            const aim = jitter(await resolveTarget(target), this.options.jitterPx, this.random);
-            await this.travel(aim);
+            await this.reachToPress(target);
             await this.withModifiers(options.modifiers ?? [], async () => {
                 // Two presses with the right clickCount, not two clicks: a UI that
                 // listens for `dblclick` never hears it otherwise.
@@ -100,8 +115,10 @@ export class Probe {
      */
     async drag(from, to, options = {}) {
         await this.trace.record({ kind: "drag", from: describeTarget(from), to: describeTarget(to) }, async () => {
-            const start = jitter(await resolveTarget(from), this.options.jitterPx, this.random);
-            await this.travel(start);
+            // The start is hit-tested like a click — a press there that lands on
+            // a cover drags the cover. The destination is not: see
+            // `reachToPress`.
+            await this.reachToPress(from);
             await this.withModifiers(options.modifiers ?? [], async () => {
                 // Everything between the press and the release is inside the body,
                 // so a throw from any of it still releases the button: the
@@ -308,6 +325,62 @@ export class Probe {
         // when nothing else did is a real failure and propagates.
         await this.page.mouse.up({ button });
         return result;
+    }
+    /**
+     * Travel to `target` and make sure a press there would reach it (#19).
+     *
+     * Asks the page what is at the point — the target or anything inside it is
+     * a hit — and, while something else is, waits for it to clear, polling
+     * every `COVERED_POLL_MS` up to `coveredWaitMs`. Then refuses with
+     * `TargetCoveredError`, naming what is there. Nothing is pressed on that
+     * path; the pointer has travelled, as a person's would before noticing.
+     *
+     * Asked *after* the journey, immediately before the press, because that is
+     * the moment the answer is about: a tooltip opened by the hover on the way
+     * in covers the target as surely as a modal does. Each poll resolves the
+     * target again, since whatever was covering it may also have moved it.
+     *
+     * Only presses check. `click`, `doubleClick`, `rightClick` and the start
+     * of a drag press on the target, and a press that lands elsewhere is the
+     * lie this exists to stop. `moveTo` and `wheel` press nothing. A drag's
+     * *destination* is not checked: what is under the pointer at the end of a
+     * drag is very often the drag's own preview, which follows the pointer and
+     * is by design in front of the drop target, so a check there would refuse
+     * drags that work.
+     *
+     * Only element targets with an `evaluate` (a `Locator`, an `ElementHandle`)
+     * can be asked, and only when the point is inside the element's box — see
+     * `missedBy`. A point or a function target is never checked: aiming where
+     * no element is, is half of what this library is for.
+     */
+    async reachToPress(target) {
+        const nudge = jitter({ x: 0, y: 0 }, this.options.jitterPx, this.random);
+        const budget = Math.max(0, this.options.coveredWaitMs);
+        // Counted and timed both. The polls' own sum is what a fake page sees,
+        // since its clock does not move; the clock is what a real page needs,
+        // since every poll also spends two round trips the sum leaves out —
+        // measured, 30 polls of 50 ms took 2.4 s in Chromium on the sum alone.
+        const started = Date.now();
+        let waited = 0;
+        let first = true;
+        for (;;) {
+            const aim = await resolveAim(target);
+            const point = { x: aim.point.x + nudge.x, y: aim.point.y + nudge.y };
+            if (first || point.x !== this.cursor.x || point.y !== this.cursor.y) {
+                await this.travel(point);
+                first = false;
+            }
+            const miss = aim.element && aim.box ? await missedBy(aim.element, aim.box, point) : null;
+            if (!miss)
+                return point;
+            const elapsed = Math.max(waited, Date.now() - started);
+            if (elapsed >= budget) {
+                throw new TargetCoveredError(describeTarget(target, "target"), miss, point, budget);
+            }
+            const pause = Math.min(COVERED_POLL_MS, budget - elapsed);
+            await this.page.waitForTimeout(pause);
+            waited += pause;
+        }
     }
     /** Pause, the way a person pauses between actions. */
     async settle(ms) {

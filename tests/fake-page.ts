@@ -1,3 +1,4 @@
+import type { HitMiss } from "../src/hit.js";
 import type { PageLike } from "../src/probe.js";
 
 export type Event =
@@ -78,9 +79,32 @@ export class FakePage implements PageLike {
   }
 }
 
-/** A stand-in for a Playwright Locator with a fixed box. */
-export function fakeElement(box: { x: number; y: number; width: number; height: number }) {
-  return { boundingBox: async () => box };
+/**
+ * A stand-in for a Playwright Locator with a fixed box.
+ *
+ * It has an `evaluate`, as a Locator does, so every action in the fast suite
+ * takes the hit-test path a real target takes (#19). The fake runs nothing
+ * in a page: it answers from `hits`, one verdict per call, repeating the last
+ * — `null` is "the press reaches the target", which is the default. Each
+ * call's argument is kept in `hitTests`, the offset into the box the probe
+ * asked about.
+ */
+export function fakeElement(
+  box: { x: number; y: number; width: number; height: number },
+  hits: Array<HitMiss | null> = [null],
+) {
+  const hitTests: Array<{ dx: number; dy: number }> = [];
+  let answered = 0;
+  return {
+    hitTests,
+    boundingBox: async () => box,
+    evaluate: async <R, Arg>(_run: (element: Element, arg: Arg) => R, arg: Arg): Promise<R> => {
+      hitTests.push(arg as { dx: number; dy: number });
+      const verdict = hits[Math.min(answered, hits.length - 1)] ?? null;
+      answered += 1;
+      return verdict as R;
+    },
+  };
 }
 
 export function missingElement() {

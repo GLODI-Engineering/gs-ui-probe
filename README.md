@@ -117,8 +117,68 @@ Two consequences worth knowing:
 If a target of yours may legitimately have no area, ask instead of catching:
 `isAimableBox(await locator.boundingBox())`.
 
-**`drag` is the one that resolves late.** A `click`, `moveTo` or `wheel` is
-refused before anything is dispatched, so the page is untouched. A drag's
+### Targets it will not press on: covered or clipped
+
+A box can be whole and still not be hit. Measured in Chromium, clicking the
+centre of the box the browser reported:
+
+| the target | its box | the press lands on |
+| --- | --- | --- |
+| `clip-path: inset(50%)` on a 40 x 40 div | `40 x 40` | the parent |
+| a 40 x 40 div under a full-page overlay | `40 x 40` | the overlay |
+
+So before every press — `click`, `doubleClick`, `rightClick` and the start of
+a `drag` — the probe travels to the target and asks the page what is at that
+point (`document.elementFromPoint`, in the target's own frame and shadow
+root). The target, or anything inside it, is a hit: clicking a button's label
+clicks the button. An element with `pointer-events: none` is passed through by
+`elementFromPoint` exactly as by the press, so a transparent overlay is not a
+cover.
+
+If something else is there, the probe **waits for it to clear** — polling every
+50 ms, for up to `coveredWaitMs` (default **1500 ms**) — and then refuses with
+`TargetCoveredError`, naming what the press would have reached:
+
+```text
+click locator('#target-button') failed: Cannot press on locator('#target-button'): a press
+at (86, 40) would reach div#veil, which covers it, and still would after waiting 1500 ms.
+Wait for it to go, or dismiss it, before acting. To press whatever is at that point
+regardless, aim at the point rather than the element.
+```
+
+The wait exists because a modal fading out, a menu closing or a loading veil
+lifting between two actions is routine, and those transitions take 150–500 ms
+in the usual design systems. 1500 ms covers them with room for a slow CI
+runner, and is still short enough that a cover which is not going away is
+reported while the step that met it is the obvious suspect. An uncovered
+target pays one round trip and no wait. Nothing is pressed on a refusal; the
+pointer has travelled there, as a person's would before noticing.
+
+What the error carries: `covering` (the selector-like description, or `null`
+when the point reaches no element because it is outside the viewport — this
+library does not scroll), `contains` (the element reached *contains* the
+target: it is clipped, `visibility: hidden` or `pointer-events: none` itself,
+rather than covered), `point` and `waitedMs`.
+
+Where the check does not run, and why:
+
+- **`moveTo` and `wheel`** press nothing.
+- **A drag's destination.** What is under the pointer at a drop is very often
+  the drag's own preview, which follows the pointer in front of the drop
+  target by design; checking there would refuse drags that work.
+- **A point or a function target**, which has no element to compare with, and
+  an **element target aimed outside its own box** — by an offset, or by the
+  `right`/`bottom` anchors, which sit on the first pixel past the element.
+- **A hand-written `HasBoundingBox`** with no `evaluate(fn, arg)` to ask the
+  page with. A Playwright `Locator` or `ElementHandle` has one.
+
+There is no option that turns it off: a press reported as a success that
+landed on another element is the one outcome ruled out. To press whatever is
+at a position, aim at the position.
+
+**`drag` is the one that resolves late.** A `click`, `moveTo` or `wheel`
+whose box is refused is refused before anything is dispatched, so the page is
+untouched. A drag's
 destination and waypoints resolve *after* the press — deliberately, because
 where a drag ends often depends on what the drag itself moved — so a refusal
 there arrives with the button down. The button is released before the error
@@ -147,6 +207,7 @@ try {
   await probe.click(locator);
 } catch (error) {
   if (error instanceof TargetHasNoAreaError) throw error;      // never retry: aim elsewhere
+  if (error instanceof TargetCoveredError) throw error;        // it already waited: dismiss the cover
   if (error instanceof TargetNotVisibleError) await retry();    // not rendered yet, maybe
   throw error;
 }
@@ -180,6 +241,7 @@ new Probe(page, {
   curvePx: 0,      // sideways wander on a drag path
   seed: 1,         // makes jitter and curvature reproducible
   typeDelayMs: 20,
+  coveredWaitMs: 1500, // how long a press waits for a cover over its target to clear
   onAction: (a) => console.log(a),
 });
 ```
@@ -255,9 +317,10 @@ Besides `Probe`, the package exports the pieces it is built from, so a caller ca
 measure without going through an action: `anchorPoint` and `resolveTarget` (where a target
 actually is), `pathBetween` with `easeInOutCubic` and `jitter` (the motion a drag would take),
 `distance`, `describeTarget`, `describeAction`, `isAimableBox` (would this box be aimed at or
-refused?), `isTracedError` (did this error come out of an action?), and the two errors a target
+refused?), `isTracedError` (did this error come out of an action?), the two errors a target
 that cannot be aimed at throws — `TargetNotVisibleError` and `TargetHasNoAreaError`, which
-extends it.
+extends it — and `TargetCoveredError`, for a target that can be aimed at but that a press would
+miss, with `DEFAULT_COVERED_WAIT_MS`.
 
 ## Testing it
 
@@ -265,8 +328,8 @@ Two suites, for two different questions.
 
 ```sh
 pnpm typecheck
-pnpm test            # 72 unit tests against a recording fake, no browser
-pnpm test:browser    # 27 tests driving a real Chromium
+pnpm test            # 84 unit tests against a recording fake, no browser
+pnpm test:browser    # 33 tests driving a real Chromium
 ```
 
 `PageLike` is the handful of methods this library actually uses, so a fake
@@ -285,7 +348,9 @@ held button, so a listener sees a drag and the canvas actually draws; that
 separate clicks do not; that `press("Control+Z")` arrives as a `keydown` of
 `"z"` with `ctrlKey` set and `shiftKey` clear; that a `wheel` delta arrives as
 a `wheel` event rather than being swallowed; that a zero-size target is refused, and that the click it
-refuses really would have landed on the parent; that a drag which fails after
+refuses really would have landed on the parent; that a clipped-away target and one under an overlay
+are refused naming what is there, that a cover which clears within the wait is waited out, and that
+a hit on a descendant or through a `pointer-events: none` cover is not refused; that a drag which fails after
 its press leaves no button held, so the journey after it reports `buttons: 0`
 and the canvas it crosses draws nothing.
 
