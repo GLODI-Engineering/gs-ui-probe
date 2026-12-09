@@ -128,6 +128,16 @@ believes is held turns the next `moveTo` into a drag and the next `click`
 into a release-then-click, and the failure that gets reported is a later,
 innocent action.
 
+**Modifiers are released the same way.** `withModifiers` — which backs the
+`modifiers` option of `click`, `doubleClick` and `drag` — releases every
+modifier it pressed, each independently of the others, so one refused `keyup`
+no longer leaves the rest held and every later action arriving shifted. And a
+release that fails cannot replace the error you were about to catch: on a
+failing action the typed refusal is what reaches you, while a release that
+fails when the action itself succeeded is reported rather than hidden. If
+several releases fail you are told about the first in release order — the
+modifier pressed last — after all of them have been attempted (#24).
+
 **Both arrive at the caller with their type.** An action attaches its trace to a failure (see
 below) without replacing it, so the error you catch from `click` is the error the library
 raised — which is the difference between a retry loop that is right and one that spins:
@@ -156,7 +166,7 @@ try {
 | `wheel(target, deltaY, deltaX?)` | |
 | `press("Control+z")` or `press(["Escape", "Enter"])` | lower-case the letter of a chord, or see **Testing it** |
 | `type(text, {delayMs})` | |
-| `withModifiers(mods, fn)` | held for the duration, released even if `fn` throws |
+| `withModifiers(mods, fn)` | held for the duration; every one released even if `fn` throws, and the release never replaces `fn`'s error |
 | `settle(ms?)` | |
 
 ## Options
@@ -255,8 +265,8 @@ Two suites, for two different questions.
 
 ```sh
 pnpm typecheck
-pnpm test            # 54 unit tests against a recording fake, no browser
-pnpm test:browser    # 22 tests driving a real Chromium
+pnpm test            # 59 unit tests against a recording fake, no browser
+pnpm test:browser    # 24 tests driving a real Chromium
 ```
 
 `PageLike` is the handful of methods this library actually uses, so a fake

@@ -215,6 +215,126 @@ describe("clicking", () => {
   });
 });
 
+/**
+ * What happens when a release is the thing that fails (#24).
+ *
+ * The `finally` that used to do the releasing had two faults at once: one
+ * failing `keyboard.up` abandoned every modifier after it, and — because a
+ * throwing `finally` discards the exception in flight — that same failure
+ * replaced the reason the action failed. A modifier left held is worse than
+ * the action that failed: every later step of a scenario arrives shifted,
+ * and nothing in the trace says why.
+ *
+ * This suite owns "was every release attempted" and "which error came out".
+ * `tests/browser/keyboard.browser.ts` owns the half it cannot reach: what
+ * the page itself believes is still held afterwards.
+ */
+describe("holding modifiers when a release fails", () => {
+  /**
+   * The real page's `keyboard.up` with a failure injected. It records the
+   * attempt and *then* throws, because "did the probe try to release this
+   * one" is exactly what these tests ask.
+   */
+  const wedged = (page: FakePage, failing: (key: string) => string | undefined): PageLike => ({
+    mouse: page.mouse,
+    keyboard: {
+      ...page.keyboard,
+      up: async (key: string) => {
+        await page.keyboard.up(key);
+        const message = failing(key);
+        if (message !== undefined) throw new Error(message);
+      },
+    },
+    waitForTimeout: (ms: number) => page.waitForTimeout(ms),
+  });
+
+  const releases = (page: FakePage) =>
+    page.events.filter((e) => e.type === "keyup").map((e) => (e as { key: string }).key);
+
+  it("attempts every release even when an earlier one throws", async () => {
+    const page = new FakePage();
+    // Released in reverse, so `Control` fails first — and `Shift`, the one
+    // the old loop walked away from, is the whole point of the test.
+    const probe = new Probe(
+      wedged(page, (key) => (key === "Control" ? "Target page closed" : undefined)),
+      { settleMs: 0 },
+    );
+    await expect(probe.withModifiers(["Shift", "Control"], async () => {})).rejects.toThrow(
+      "Target page closed",
+    );
+    expect(releases(page)).toEqual(["Control", "Shift"]);
+  });
+
+  it("reports a release failure when nothing else went wrong", async () => {
+    // The success path keeps it: cleanup that genuinely could not happen is
+    // news when there is no other news, and swallowing it everywhere would
+    // hide a page that has gone away.
+    const page = new FakePage();
+    const probe = new Probe(wedged(page, () => "Target page closed"), { settleMs: 0 });
+    await expect(probe.click(button, { modifiers: ["Shift"] })).rejects.toThrow(
+      "Target page closed",
+    );
+  });
+
+  it("reports the first failure in release order when several fail", async () => {
+    const page = new FakePage();
+    const probe = new Probe(wedged(page, (key) => `${key} is wedged`), { settleMs: 0 });
+    // One caller, one error: the first refusal in release order travels, the
+    // rest are attempted and their failures dropped. They are near-always
+    // the same cause — a page that closed or navigated — and the earliest
+    // one is the closest witness to it.
+    await expect(
+      probe.withModifiers(["Shift", "Alt", "Control"], async () => {}),
+    ).rejects.toThrow("Control is wedged");
+    expect(releases(page)).toEqual(["Control", "Alt", "Shift"]);
+  });
+
+  it("lets the body's failure through, with its class and its annotation", async () => {
+    const page = new FakePage();
+    const probe = new Probe(wedged(page, () => "Target page closed"), { settleMs: 0 });
+    const failure = await probe
+      .drag({ x: 0, y: 0 }, missingElement(), { modifiers: ["Shift", "Control"] })
+      .catch((error: unknown) => error);
+
+    // The reason the drag failed is the news. The release that could not
+    // happen is the smaller half of the story and must not overwrite the
+    // class, the message or the `probeAction` #21 attaches.
+    expect(failure).toBeInstanceOf(TargetNotVisibleError);
+    expect((failure as Error).message).toMatch(/no bounding box/);
+    expect(isTracedError(failure) && failure.probeAction.action.kind).toBe("drag");
+    // And the modifiers were still both attempted on the way out.
+    expect(releases(page)).toEqual(["Control", "Shift"]);
+  });
+
+  it("releases what was pressed when a press fails, and nothing else", async () => {
+    const page = new FakePage();
+    const refusing: PageLike = {
+      mouse: page.mouse,
+      keyboard: {
+        ...page.keyboard,
+        down: async (key: string) => {
+          if (key === "Control") throw new Error("Target page closed");
+          await page.keyboard.down(key);
+        },
+      },
+      waitForTimeout: (ms: number) => page.waitForTimeout(ms),
+    };
+    let bodyRan = false;
+    await expect(
+      new Probe(refusing, { settleMs: 0 }).withModifiers(["Shift", "Control"], async () => {
+        bodyRan = true;
+      }),
+    ).rejects.toThrow("Target page closed");
+
+    expect(bodyRan).toBe(false);
+    // `Shift` reached the page, so `Shift` is released. `Control` never did,
+    // and a `keyup` for a `keydown` the page never saw is an event of our
+    // own invention — the same reason #18 keeps its press outside the `try`.
+    expect(page.kinds()).toEqual(["keydown", "keyup"]);
+    expect(releases(page)).toEqual(["Shift"]);
+  });
+});
+
 describe("dragging", () => {
   it("presses, travels, and releases — in that order", async () => {
     const page = new FakePage();
