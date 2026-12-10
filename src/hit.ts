@@ -97,20 +97,15 @@ function pressLandsOn(element: Element, at: { dx: number; dy: number }): HitMiss
   const found = hitIn(element, x, y);
 
   // The target or anything inside it — a button's label is the button.
-  // Walked by hand rather than with `contains` so a hit inside the target's
-  // own shadow root counts too. `pointer-events: none` needs no rule here:
-  // `elementFromPoint` skips such an element, exactly as the press does.
-  let inside = false;
-  for (
-    let node: Node | null = found;
-    node;
-    node = node.parentNode ?? (node as Partial<ShadowRoot>).host ?? null
-  ) {
-    if (node === element) {
-      inside = true;
-      break;
-    }
-  }
+  // `contains` stays within one tree, and that is enough: the tree asked
+  // retargets its answer into itself, so a hit inside the target's own shadow
+  // root comes back as the target, and one inside a shadow root nested in it
+  // comes back as that root's host, which the target contains. The walk used
+  // to step from a shadow root to its host as well; measured in #36, the step
+  // was only ever taken past every ancestor the target has in its tree, where
+  // it could no longer change the answer. `pointer-events: none` needs no
+  // rule here: `elementFromPoint` skips such an element, as the press does.
+  const inside = found !== null && element.contains(found);
   if (!inside) return missed(found, element);
 
   // Out through the enclosing frames. `frameElement` is null across an

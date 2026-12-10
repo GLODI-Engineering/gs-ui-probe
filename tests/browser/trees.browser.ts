@@ -239,3 +239,88 @@ test.describe("a target inside an iframe", () => {
     expect(await pressesIn(target)).toEqual(clicked("frame-button"));
   });
 });
+
+/**
+ * #36. The hit test walks up from what `elementFromPoint` found to see whether
+ * it is the target or inside it, through `parentNode` alone. It used to step
+ * from a shadow root to its host as well, for "a hit inside the target's own
+ * shadow root"; measured, nothing reached that step, because the tree asked
+ * retargets its answer into itself. These are the cases where a host step
+ * could have mattered, each pressed, so the walk is pinned rather than
+ * assumed: a hit inside the target's own shadow root, inside a shadow root
+ * nested in the target's, on a slotted child, and inside a closed root.
+ */
+test.describe("the walk from the hit to the target", () => {
+  async function build(page: Page, html: string, setup: string): Promise<void> {
+    await page.evaluate(
+      ({ html, setup }) => {
+        const holder = document.createElement("div");
+        holder.id = "walk-holder";
+        holder.style.cssText = "position: absolute; left: 620px; top: 460px;";
+        holder.innerHTML = html;
+        document.body.appendChild(holder);
+        new Function("holder", setup)(holder);
+      },
+      { html, setup },
+    );
+  }
+
+  async function pressLands(page: Page, target: Locator, expected: string): Promise<void> {
+    await watchPresses(target);
+    await probeFor(page).click(target);
+    expect((await pressesIn(target)).map((press) => press.target)).toEqual([
+      expected,
+      expected,
+      expected,
+    ]);
+  }
+
+  test("a shadow host is pressed through the content of its own shadow root", async ({ page }) => {
+    // `#shadow-host`'s centre is `#shadow-button`, inside its shadow root.
+    await pressLands(page, page.locator("#shadow-host"), "shadow-button");
+  });
+
+  test("a target in a shadow root is pressed through a shadow root nested in it", async ({
+    page,
+  }) => {
+    await build(
+      page,
+      '<div id="outer-host"></div>',
+      `const outer = holder.querySelector("#outer-host").attachShadow({ mode: "open" });
+       outer.innerHTML = '<div id="walk-target" style="width: 120px; height: 40px"><span id="inner-host"></span></div>';
+       const inner = outer.querySelector("#inner-host").attachShadow({ mode: "open" });
+       inner.innerHTML = '<span id="inner-fill" style="display: block; width: 120px; height: 40px"></span>';`,
+    );
+    await pressLands(page, page.locator("#walk-target"), "inner-fill");
+  });
+
+  const slotted = async (page: Page): Promise<void> =>
+    await build(
+      page,
+      '<div id="slot-host"><button id="slotted" type="button" style="width: 120px; height: 40px">Slotted</button></div>',
+      `holder.querySelector("#slot-host").attachShadow({ mode: "open" }).innerHTML =
+         '<div id="slot-frame"><slot></slot></div>';`,
+    );
+
+  test("a slotted child is pressed through the slot", async ({ page }) => {
+    await slotted(page);
+    await pressLands(page, page.locator("#slotted"), "slotted");
+  });
+
+  test("a host is pressed through its slotted child", async ({ page }) => {
+    await slotted(page);
+    await pressLands(page, page.locator("#slot-host"), "slotted");
+  });
+
+  test("a host with a closed shadow root is pressed through its content", async ({ page }) => {
+    await build(
+      page,
+      '<div id="closed-host"></div>',
+      `holder.querySelector("#closed-host").attachShadow({ mode: "closed" }).innerHTML =
+         '<div id="closed-fill" style="width: 120px; height: 40px"></div>';`,
+    );
+    // A closed root hides its content from the event path too, so the
+    // innermost element a listener in the document can see is the host.
+    await pressLands(page, page.locator("#closed-host"), "closed-host");
+  });
+});
