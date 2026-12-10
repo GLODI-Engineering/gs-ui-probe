@@ -55,8 +55,8 @@ Run all four before pushing, never after:
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, strict, no ambient type packages
-pnpm test          # 87 unit tests against the PageLike fake, no browser
-pnpm test:browser  # 96 tests driving a real Chromium against a fixture page
+pnpm test          # 91 unit tests against the PageLike fake, no browser
+pnpm test:browser  # 97 tests driving a real Chromium against a fixture page
 pnpm check-dist    # pnpm build, then: does dist/ match what is committed?
 ```
 
@@ -113,7 +113,7 @@ Then bump the tag in whatever depends on it.
 Two suites, and knowing which one a change belongs in is most of the
 discipline.
 
-**`tests/*.test.ts` — the fake, 87 tests, no browser.** They run against
+**`tests/*.test.ts` — the fake, 91 tests, no browser.** They run against
 `tests/fake-page.ts`, a recorder implementing the `PageLike` methods, and
 assert on the call stream it captures: how many moves a leg produced, where
 they landed, the easing, the anchor arithmetic, which modifiers were held and
@@ -122,7 +122,7 @@ own arithmetic and it runs in under a second. Keep it browser-free — the
 speed is the point, and a fake that has to be a browser is just a worse
 browser.
 
-**`tests/browser/*.browser.ts` — a real Chromium, 96 tests.** They load
+**`tests/browser/*.browser.ts` — a real Chromium, 97 tests.** They load
 `tests/browser/fixture.html` over `file://` — a button, a canvas, a text
 input, one button in an open shadow root and one in an iframe, and a script logging every event the page receives into
 `window.__probeEvents` — and assert on what arrived. The fake can say the
@@ -132,7 +132,8 @@ reach: that the moves between press and release carry the held button in
 `buttons`, that the canvas therefore draws; that `doubleClick` coalesces into
 one `dblclick` with `detail: 2` while two spaced clicks do not; that
 `press("Control+Z")` lands as a `keydown` of `"z"` with `ctrlKey` set and
-`shiftKey` clear, as a keyboard sends it (#15); that a `wheel`
+`shiftKey` clear, as a keyboard sends it (#15), while `press("Z")` and a
+capital in `type()` arrive with Shift held around the letter (#28); that a `wheel`
 delta arrives as a `wheel` event; that an anchored target's computed
 coordinate hits the element a browser laid out, not its neighbour — every
 anchor, the far edges included, on a button, the canvas, the input and boxes

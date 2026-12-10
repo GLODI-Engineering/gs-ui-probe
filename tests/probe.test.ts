@@ -545,8 +545,12 @@ describe("keyboard", () => {
     ["Meta+Alt+K", "Meta+Alt+k"],
     ["Control+Shift+Z", "Control+Shift+Z"],
     ["Shift+Z", "Shift+Z"],
-    // Not chords, or not letters: forwarded untouched.
-    ["Z", "Z"],
+    // #28: a lone capital is typed with Shift held; lower-case is not.
+    ["Z", "Shift+Z"],
+    ["A", "Shift+A"],
+    ["z", "z"],
+    // Not letters: forwarded untouched.
+    ["!", "!"],
     ["Escape", "Escape"],
     ["Enter", "Enter"],
     ["Control+Enter", "Control+Enter"],
@@ -568,6 +572,21 @@ describe("keyboard", () => {
     const page = new FakePage();
     await probeOn(page).type("100k");
     expect(page.events.find((e) => e.type === "text")).toEqual({ type: "text", text: "100k" });
+  });
+
+  it("types each capital with Shift held, and the runs between as text (#28)", async () => {
+    const page = new FakePage();
+    const probe = probeOn(page);
+    await probe.type("Hello World!");
+    expect(page.events.filter((e) => e.type === "text" || e.type === "keypress")).toEqual([
+      { type: "keypress", key: "Shift+H" },
+      { type: "text", text: "ello " },
+      { type: "keypress", key: "Shift+W" },
+      { type: "text", text: "orld!" },
+    ]);
+    // One action in the trace, as the caller wrote it.
+    expect(probe.trace.actions.map((entry) => entry.action.kind)).toEqual(["type"]);
+    expect(probe.trace.format()).toContain("Hello World!");
   });
 });
 

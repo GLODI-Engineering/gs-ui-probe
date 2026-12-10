@@ -156,8 +156,10 @@ export class Probe {
     /**
      * `press("Control+z")`, or a sequence: `press(["Escape", "Enter"])`.
      *
-     * A chord's letter is sent as a keyboard sends it: `"Control+Z"` presses
-     * `z`, because Shift is not in the chord (#15). See `asKeyboardSends`.
+     * A letter is sent as a keyboard sends it: `"Control+Z"` presses `z`,
+     * because Shift is not in the chord (#15), and a lone `"Z"` presses
+     * `Shift+Z`, because a capital is typed with Shift held (#28). See
+     * `asKeyboardSends`.
      */
     async press(keys) {
         const list = Array.isArray(keys) ? keys : [keys];
@@ -169,11 +171,28 @@ export class Probe {
             });
         }
     }
+    /**
+     * Type `text` one keystroke at a time.
+     *
+     * An upper-case letter `A`–`Z` is typed with Shift held around it, as a
+     * person types it: a `Shift` keydown, the letter with `shiftKey: true`, the
+     * `Shift` keyup (#28). Playwright on its own sends the capital with Shift
+     * up, a keystroke no keyboard produces. Everything else goes to Playwright's
+     * `type` unchanged, in runs between the capitals; its `delay` is the pause
+     * inside each keystroke, so `press("Shift+H", { delay })` for a capital
+     * keeps the same timing.
+     */
     async type(text, options = {}) {
+        const delay = options.delayMs ?? this.options.typeDelayMs;
         await this.trace.record({ kind: "type", text }, async () => {
-            await this.page.keyboard.type(text, {
-                delay: options.delayMs ?? this.options.typeDelayMs,
-            });
+            for (const run of text.match(/[A-Z]|[^A-Z]+/g) ?? []) {
+                if (/^[A-Z]$/.test(run)) {
+                    await this.page.keyboard.press(`Shift+${run}`, { delay });
+                }
+                else {
+                    await this.page.keyboard.type(run, { delay });
+                }
+            }
             await this.settle();
         });
     }
@@ -411,8 +430,14 @@ export class Probe {
  * from `"Control+Shift+Z"` or `"Control+Shift+z"`.
  *
  * So the final segment is lower-cased when it is a single letter `A`–`Z`
- * and `Shift` is not among the chord's other segments. Everything else —
- * a lone key (`"Z"` is not a chord), a named key (`"Enter"`, `"F5"`), a
+ * and `Shift` is not among the chord's other segments.
+ *
+ * A lone capital is the other half (#28): `"Z"` on its own means the
+ * capital a person types with Shift held, so it is sent as `"Shift+Z"`, and
+ * arrives as a `Shift` keydown, `Z` with `shiftKey: true`, and the `Shift`
+ * keyup. Playwright would otherwise send `Z` with Shift up.
+ *
+ * Everything else — a lower-case letter, a named key (`"Enter"`, `"F5"`), a
  * non-letter (`"+"`, `"!"`) — is forwarded untouched. The split mirrors
  * Playwright's own: a `+` that starts a segment is the key, not a separator,
  * so `"Control++"` is Control and `+`.
@@ -432,8 +457,10 @@ function asKeyboardSends(chord) {
     segments.push(building);
     const key = segments.at(-1) ?? "";
     const held = segments.slice(0, -1);
-    if (held.length === 0 || held.includes("Shift") || !/^[A-Z]$/.test(key))
+    if (!/^[A-Z]$/.test(key) || held.includes("Shift"))
         return chord;
+    if (held.length === 0)
+        return `Shift+${key}`;
     return chord.slice(0, -1) + key.toLowerCase();
 }
 //# sourceMappingURL=probe.js.map

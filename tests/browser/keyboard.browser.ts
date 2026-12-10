@@ -68,6 +68,37 @@ test('press("Control+Shift+Z") keeps the capital, because Shift is down', async 
   expect(events[2]).toMatchObject({ ctrlKey: true, shiftKey: true });
 });
 
+/**
+ * #28. A lone capital is typed with Shift held, as a person types it: a
+ * `Shift` keydown, the letter with `shiftKey: true`, the `Shift` keyup.
+ * Playwright, given `"Z"`, sends the letter with Shift up, which no keyboard
+ * produces.
+ */
+test('press("Z") holds Shift around the letter, as a keyboard sends a capital', async ({
+  page,
+}) => {
+  const probe = new Probe(page, { settleMs: 5 });
+  await clearEvents(page);
+  await probe.press("Z");
+
+  const events = await loggedEvents(page);
+  expect(events.map((event) => [event.type, event.key, event.code])).toEqual([
+    ["keydown", "Shift", "ShiftLeft"],
+    ["keydown", "Z", "KeyZ"],
+    ["keyup", "Z", "KeyZ"],
+    ["keyup", "Shift", "ShiftLeft"],
+  ]);
+  expect(events[1]).toMatchObject({ shiftKey: true, ctrlKey: false });
+
+  // A lower-case letter is unchanged: no Shift.
+  await clearEvents(page);
+  await probe.press("z");
+  expect((await loggedEvents(page)).map((event) => [event.type, event.key, event.shiftKey])).toEqual([
+    ["keydown", "z", false],
+    ["keyup", "z", false],
+  ]);
+});
+
 test("a press sequence arrives in order, each key released", async ({ page }) => {
   const probe = new Probe(page, { settleMs: 5 });
   await clearEvents(page);
@@ -91,27 +122,20 @@ test("type() reaches a real field, one keystroke at a time", async ({ page }) =>
 
   const events = await loggedEvents(page);
   // Per character, with the field's value updating as it goes — not one
-  // `insertText` that a field listening for keystrokes never notices.
-  expect(events.map((event) => event.type)).toEqual([
-    "keydown",
-    "input",
-    "keyup",
-    "keydown",
-    "input",
-    "keyup",
-    "keydown",
-    "input",
-    "keyup",
-  ]);
-  expect(events.filter((event) => event.type === "keydown").map((event) => event.key)).toEqual([
-    "H",
-    "i",
-    "!",
-  ]);
-  expect(events.filter((event) => event.type === "input").map((event) => event.value)).toEqual([
-    "H",
-    "Hi",
-    "Hi!",
+  // `insertText` that a field listening for keystrokes never notices. The
+  // capital is typed with Shift held around it (#28), as a person types it.
+  expect(events.map((event) => [event.type, event.key ?? event.value, event.shiftKey])).toEqual([
+    ["keydown", "Shift", true],
+    ["keydown", "H", true],
+    ["input", "H", false],
+    ["keyup", "H", true],
+    ["keyup", "Shift", false],
+    ["keydown", "i", false],
+    ["input", "Hi", false],
+    ["keyup", "i", false],
+    ["keydown", "!", false],
+    ["input", "Hi!", false],
+    ["keyup", "!", false],
   ]);
   expect(await input.inputValue()).toBe("Hi!");
 });
