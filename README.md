@@ -144,7 +144,11 @@ point (`document.elementFromPoint`, in the target's own frame and shadow
 root). The target, or anything inside it, is a hit: clicking a button's label
 clicks the button. For a target inside a same-origin iframe, each enclosing
 page is asked too, so a modal in the top page over the iframe is a cover even
-though the iframe's own document cannot see it. An element with `pointer-events: none` is passed through by
+though the iframe's own document cannot see it. A scaled iframe (a CSS `transform`
+on it or around it) is accounted for: the point is carried into and out of
+it in proportion to the boxes, and the top page is asked at the press point
+itself (#37). A rotated or skewed iframe is only approximated, through its
+bounding box. An element with `pointer-events: none` is passed through by
 `elementFromPoint` exactly as by the press, so a transparent overlay is not a
 cover.
 
