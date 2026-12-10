@@ -100,9 +100,9 @@ is:
 
 ```bash
 # set package.json "version" to X.Y.Z and README's install lines to #vX.Y.Z
-# (tests/release.test.ts fails until they agree)
+# (pnpm check-release fails until they agree)
 pnpm build                       # refresh dist/ — consumers see this, not src/
-pnpm typecheck && pnpm test
+pnpm typecheck && pnpm test && pnpm check-release
 git commit -am "..." && git tag vX.Y.Z && git push --follow-tags
 ```
 
