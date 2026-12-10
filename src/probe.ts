@@ -305,10 +305,10 @@ export class Probe {
   /**
    * `press("Control+z")`, or a sequence: `press(["Escape", "Enter"])`.
    *
-   * A letter is sent as a keyboard sends it: `"Control+Z"` presses `z`,
-   * because Shift is not in the chord (#15), and a lone `"Z"` presses
-   * `Shift+Z`, because a capital is typed with Shift held (#28). See
-   * `asKeyboardSends`.
+   * Keys are sent as a US keyboard sends them: `"Control+Z"` presses `z`,
+   * because Shift is not in the chord (#15); a lone `"Z"` presses `Shift+Z`,
+   * because a capital is typed with Shift held (#28); and `"!"` presses
+   * `Shift+!`, because a US keyboard shifts it (#40). See `asKeyboardSends`.
    */
   async press(keys: string | string[]): Promise<void> {
     const list = Array.isArray(keys) ? keys : [keys];
@@ -322,21 +322,22 @@ export class Probe {
   }
 
   /**
-   * Type `text` one keystroke at a time.
+   * Type `text` one keystroke at a time, as a US keyboard types it.
    *
-   * An upper-case letter `A`–`Z` is typed with Shift held around it, as a
-   * person types it: a `Shift` keydown, the letter with `shiftKey: true`, the
-   * `Shift` keyup (#28). Playwright on its own sends the capital with Shift
-   * up, a keystroke no keyboard produces. Everything else goes to Playwright's
-   * `type` unchanged, in runs between the capitals; its `delay` is the pause
-   * inside each keystroke, so `press("Shift+H", { delay })` for a capital
-   * keeps the same timing.
+   * Every character a US keyboard shifts — the capitals `A`–`Z` (#28) and
+   * `~!@#$%^&*()_+{}|:"<>?` (#40) — is typed with Shift held around it: a
+   * `Shift` keydown, the character with `shiftKey: true`, the `Shift` keyup.
+   * Playwright on its own sends them with Shift up, a keystroke no keyboard
+   * produces, though it already sends the US key code (`!` is `Digit1`).
+   * Everything else goes to Playwright's `type` unchanged, in runs between
+   * the shifted characters; its `delay` is the pause inside each keystroke,
+   * so `press("Shift+H", { delay })` keeps the same timing.
    */
   async type(text: string, options: { delayMs?: number } = {}): Promise<void> {
     const delay = options.delayMs ?? this.options.typeDelayMs;
     await this.trace.record({ kind: "type", text }, async () => {
-      for (const run of text.match(/[A-Z]|[^A-Z]+/g) ?? []) {
-        if (/^[A-Z]$/.test(run)) {
+      for (const run of text.match(US_SHIFTED_RUNS) ?? []) {
+        if (isUsShifted(run)) {
           await this.page.keyboard.press(`Shift+${run}`, { delay });
         } else {
           await this.page.keyboard.type(run, { delay });
@@ -570,6 +571,24 @@ export class Probe {
 }
 
 /**
+ * The characters a US keyboard types with Shift held, besides the capitals
+ * (#40). The probe types as a US keyboard, because Playwright's key table is
+ * a US one: it already sends `!` with the code `Digit1`, so holding Shift is
+ * what makes that keystroke whole. Other layouts shift other characters
+ * (AZERTY shifts the digits and not `!`), and are out of scope until a page
+ * under test needs one.
+ */
+const US_SHIFTED_SYMBOLS = '~!@#$%^&*()_+{}|:"<>?';
+
+/** One shifted character, or a run of characters that are not. */
+const US_SHIFTED_RUNS = /[A-Z~!@#$%^&*()_+{}|:"<>?]|[^A-Z~!@#$%^&*()_+{}|:"<>?]+/g;
+
+/** Whether a US keyboard types `key` with Shift held. */
+function isUsShifted(key: string): boolean {
+  return /^[A-Z]$/.test(key) || (key.length === 1 && US_SHIFTED_SYMBOLS.includes(key));
+}
+
+/**
  * A chord as a physical keyboard would send it (#15).
  *
  * Playwright takes the segment after a chord's last `+` verbatim, and an
@@ -587,8 +606,13 @@ export class Probe {
  * arrives as a `Shift` keydown, `Z` with `shiftKey: true`, and the `Shift`
  * keyup. Playwright would otherwise send `Z` with Shift up.
  *
- * Everything else — a lower-case letter, a named key (`"Enter"`, `"F5"`), a
- * non-letter (`"+"`, `"!"`) — is forwarded untouched. The split mirrors
+ * A US-shifted symbol (#40) is sent with Shift held, alone or in a chord:
+ * `"!"` as `"Shift+!"`, and `"Control+!"` as `"Control+Shift+!"`, which is
+ * what Ctrl+! is on a US keyboard. There is no unshifted reading of `!`, so
+ * unlike a letter it is never lower-cased into something else.
+ *
+ * Everything else — a lower-case letter, a digit, a named key (`"Enter"`,
+ * `"F5"`), an unshifted symbol (`"="`, `"/"`) — is forwarded untouched. The split mirrors
  * Playwright's own: a `+` that starts a segment is the key, not a separator,
  * so `"Control++"` is Control and `+`.
  */
@@ -607,7 +631,8 @@ function asKeyboardSends(chord: string): string {
 
   const key = segments.at(-1) ?? "";
   const held = segments.slice(0, -1);
-  if (!/^[A-Z]$/.test(key) || held.includes("Shift")) return chord;
+  if (!isUsShifted(key) || held.includes("Shift")) return chord;
+  if (!/^[A-Z]$/.test(key)) return `${chord.slice(0, -key.length)}Shift+${key}`;
   if (held.length === 0) return `Shift+${key}`;
   return chord.slice(0, -1) + key.toLowerCase();
 }

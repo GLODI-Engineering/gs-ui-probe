@@ -177,22 +177,23 @@ export declare class Probe {
     /**
      * `press("Control+z")`, or a sequence: `press(["Escape", "Enter"])`.
      *
-     * A letter is sent as a keyboard sends it: `"Control+Z"` presses `z`,
-     * because Shift is not in the chord (#15), and a lone `"Z"` presses
-     * `Shift+Z`, because a capital is typed with Shift held (#28). See
-     * `asKeyboardSends`.
+     * Keys are sent as a US keyboard sends them: `"Control+Z"` presses `z`,
+     * because Shift is not in the chord (#15); a lone `"Z"` presses `Shift+Z`,
+     * because a capital is typed with Shift held (#28); and `"!"` presses
+     * `Shift+!`, because a US keyboard shifts it (#40). See `asKeyboardSends`.
      */
     press(keys: string | string[]): Promise<void>;
     /**
-     * Type `text` one keystroke at a time.
+     * Type `text` one keystroke at a time, as a US keyboard types it.
      *
-     * An upper-case letter `A`–`Z` is typed with Shift held around it, as a
-     * person types it: a `Shift` keydown, the letter with `shiftKey: true`, the
-     * `Shift` keyup (#28). Playwright on its own sends the capital with Shift
-     * up, a keystroke no keyboard produces. Everything else goes to Playwright's
-     * `type` unchanged, in runs between the capitals; its `delay` is the pause
-     * inside each keystroke, so `press("Shift+H", { delay })` for a capital
-     * keeps the same timing.
+     * Every character a US keyboard shifts — the capitals `A`–`Z` (#28) and
+     * `~!@#$%^&*()_+{}|:"<>?` (#40) — is typed with Shift held around it: a
+     * `Shift` keydown, the character with `shiftKey: true`, the `Shift` keyup.
+     * Playwright on its own sends them with Shift up, a keystroke no keyboard
+     * produces, though it already sends the US key code (`!` is `Digit1`).
+     * Everything else goes to Playwright's `type` unchanged, in runs between
+     * the shifted characters; its `delay` is the pause inside each keystroke,
+     * so `press("Shift+H", { delay })` keeps the same timing.
      */
     type(text: string, options?: {
         delayMs?: number;
