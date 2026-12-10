@@ -152,24 +152,37 @@ describe("the hit test before a press", () => {
     expect(hovered.hitTests).toEqual([]);
   });
 
-  it("does not ask about a point outside the box, or on its far edge", async () => {
+  it("does not ask about a point outside the box", async () => {
     const page = new FakePage();
     const target = fakeElement(box, [veil]);
     const probe = probeOn(page, { coveredWaitMs: 0 });
 
     // Beside it, by offset: a position the caller worked out.
     await probe.click({ element: target, anchor: "right", offset: { x: 10 } });
-    // The right and bottom anchors are the first pixel past the element,
-    // which the browser hit-tests as whatever is next to it.
-    await probe.click({ element: target, anchor: "right" });
-    await probe.click({ element: target, anchor: "bottomRight" });
+    await probe.click({ element: target, anchor: "bottom", offset: { y: 1 } });
     expect(target.hitTests).toEqual([]);
+  });
 
-    // The near edges are inside, and are asked.
-    await expect(probe.click({ element: target, anchor: "topLeft" })).rejects.toBeInstanceOf(
-      TargetCoveredError,
-    );
-    expect(target.hitTests).toEqual([{ dx: 0, dy: 0 }]);
+  it("asks about every anchor, the far edges included (#31)", async () => {
+    const probe = probeOn(new FakePage(), { coveredWaitMs: 0 });
+    const asked: Array<{ dx: number; dy: number }> = [];
+    const anchors = ["topLeft", "right", "bottom", "topRight", "bottomLeft", "bottomRight"] as const;
+    for (const anchor of anchors) {
+      const target = fakeElement(box, [veil]);
+      await expect(probe.click({ element: target, anchor })).rejects.toBeInstanceOf(
+        TargetCoveredError,
+      );
+      asked.push(...target.hitTests);
+    }
+    // The far edges are the last pixel inside: width - 1, height - 1.
+    expect(asked).toEqual([
+      { dx: 0, dy: 0 },
+      { dx: 79, dy: 20 },
+      { dx: 40, dy: 39 },
+      { dx: 79, dy: 0 },
+      { dx: 0, dy: 39 },
+      { dx: 79, dy: 39 },
+    ]);
   });
 
   it("does not ask a target that cannot run code in the page", async () => {
