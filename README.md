@@ -22,8 +22,8 @@ Not on npm. The package is consumed straight from git — which is why `dist/` i
 so a tag is the version you pin:
 
 ```sh
-pnpm add git+https://github.com/GLODI-Engineering/gs-ui-probe#v0.4.4
-npm  install github:GLODI-Engineering/gs-ui-probe#v0.4.4
+pnpm add git+https://github.com/GLODI-Engineering/gs-ui-probe#v0.5.0
+npm  install github:GLODI-Engineering/gs-ui-probe#v0.5.0
 ```
 
 `@playwright/test` >= 1.40 is a **peer** dependency: `Probe` wraps a Playwright `Page` and
@@ -77,6 +77,17 @@ probe.click(async () => portTipOf("R1", "p"))          // worked out on the spot
 
 Anchors: `center` (default), `top`, `bottom`, `left`, `right`, `topLeft`,
 `topRight`, `bottomLeft`, `bottomRight`.
+
+Every anchor names a point inside the element, so a press there lands on it. A
+browser hit-tests a box as half-open — its start is inside, `x + width` is the
+first pixel of the neighbour — so the far-edge anchors (`right`, `bottom`,
+`topRight`, `bottomLeft`, `bottomRight`) aim at the last pixel inside,
+`x + width - 1` / `y + height - 1`, clamped to the box's start for a box under
+two pixels across. The near-edge anchors (`top`, `left`, `topLeft`) are the
+start itself. An offset is added afterwards, so
+`{ anchor: "right", offset: { x: 12 } }` is 12 px past the last pixel —
+beside the element, on purpose. (Before 0.5.0 the far edges were
+`x + width` / `y + height`, and a press there reached the neighbour; #31.)
 
 ### Targets it refuses
 
@@ -169,8 +180,8 @@ Where the check does not run, and why:
   the drag's own preview, which follows the pointer in front of the drop
   target by design; checking there would refuse drags that work.
 - **A point or a function target**, which has no element to compare with, and
-  an **element target aimed outside its own box** — by an offset, or by the
-  `right`/`bottom` anchors, which sit on the first pixel past the element.
+  an **element target aimed outside its own box** by an offset. Every anchor
+  on its own is inside the box, the far edges included, and is checked.
 - **A hand-written `HasBoundingBox`** with no `evaluate(fn, arg)` to ask the
   page with. A Playwright `Locator` or `ElementHandle` has one.
 

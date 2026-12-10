@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   TargetHasNoAreaError,
   TargetNotVisibleError,
+  anchorPoint,
   isAimableBox,
   resolveTarget,
 } from "../src/geometry.js";
@@ -32,8 +33,39 @@ describe("aiming", () => {
 
   it("applies an offset after the anchor", async () => {
     const page = new FakePage();
+    // `right` is the last pixel inside, x + width - 1 = 179 (#31).
     await probeOn(page).click({ element: button, anchor: "right", offset: { x: 10 } });
-    expect(page.moves().at(-1)).toEqual({ x: 190, y: 120 });
+    expect(page.moves().at(-1)).toEqual({ x: 189, y: 120 });
+  });
+
+  it("aims every far-edge anchor at the last pixel inside the box (#31)", () => {
+    const box = { x: 100, y: 100, width: 80, height: 40 };
+    expect(anchorPoint(box, "right")).toEqual({ x: 179, y: 120 });
+    expect(anchorPoint(box, "bottom")).toEqual({ x: 140, y: 139 });
+    expect(anchorPoint(box, "topRight")).toEqual({ x: 179, y: 100 });
+    expect(anchorPoint(box, "bottomLeft")).toEqual({ x: 100, y: 139 });
+    expect(anchorPoint(box, "bottomRight")).toEqual({ x: 179, y: 139 });
+    // The near edges are the box's start, unchanged.
+    expect(anchorPoint(box, "top")).toEqual({ x: 140, y: 100 });
+    expect(anchorPoint(box, "left")).toEqual({ x: 100, y: 120 });
+    expect(anchorPoint(box, "topLeft")).toEqual({ x: 100, y: 100 });
+  });
+
+  it("clamps a far edge onto the start of a box under two pixels across", () => {
+    // x + width - 1 would fall before the box: a 1 px box's far edge is its
+    // start, and so is a sub-pixel one's.
+    expect(anchorPoint({ x: 10, y: 20, width: 1, height: 1 }, "bottomRight")).toEqual({
+      x: 10,
+      y: 20,
+    });
+    expect(anchorPoint({ x: 10.5, y: 20.25, width: 0.4, height: 0.5 }, "bottomRight")).toEqual({
+      x: 10.5,
+      y: 20.25,
+    });
+    expect(anchorPoint({ x: 10, y: 20, width: 1.5, height: 30 }, "right")).toEqual({
+      x: 10.5,
+      y: 35,
+    });
   });
 
   it("takes a bare point, for things that are not elements", async () => {

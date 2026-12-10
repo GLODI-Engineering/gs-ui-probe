@@ -43,7 +43,23 @@ export interface AnchoredTarget {
  */
 export type Target = HasBoundingBox | AnchoredTarget | Point | (() => Point | Promise<Point>);
 export declare function isPoint(value: unknown): value is Point;
-/** The point an anchor names within a box. */
+/**
+ * The point an anchor names within a box.
+ *
+ * Every anchor names a point *inside* the box, so a press there lands on the
+ * element it names. A browser hit-tests a box as half-open — its start is
+ * inside, `x + width` is the first pixel of whatever comes next — so the
+ * far-edge anchors (`right`, `bottom`, `topRight`, `bottomLeft`,
+ * `bottomRight`) aim at the last pixel inside, `x + width - 1` and
+ * `y + height - 1`, not at the geometric edge (#31). For a box under two
+ * pixels across that would fall before its start, so it is clamped to the
+ * start: the far edge of a 1 px or 0.4 px box is its near edge. The near-edge
+ * anchors (`top`, `left`, `topLeft`) are the start itself, which is inside.
+ *
+ * Until 0.5.0 the far edges were `x + width` / `y + height`, and a press there
+ * reached the neighbour. To aim beside an element on purpose, add an offset:
+ * `{ anchor: "right", offset: { x: 12 } }` is 12 px past the last pixel.
+ */
 export declare function anchorPoint(box: BoxLike, anchor?: Anchor): Point;
 /**
  * A target the page has no box for at all, so there is nothing to aim at.

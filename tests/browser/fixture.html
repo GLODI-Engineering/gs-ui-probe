@@ -79,6 +79,29 @@
         background: #c33;
       }
       /*
+        The smallest boxes a far-edge anchor must still land inside (#31):
+        one whole pixel, where the last pixel inside is also the first, and
+        a speck under a pixel on both sides, where `x + width - 1` falls
+        before the box's start and has to be clamped back onto it.
+
+        Spaced apart because Chromium's hit test is not exact at this scale:
+        measured, a point (x, y) reaches whatever is topmost under the pixel
+        square from (x, y) to (x + 1, y + 1), so two boxes under a pixel apart
+        take each other's presses.
+      */
+      #pixel-box {
+        width: 1px;
+        height: 1px;
+        margin: 4px 0;
+        background: #33c;
+      }
+      #speck-box {
+        width: 0.5px;
+        height: 0.5px;
+        margin: 4px 0;
+        background: #c3c;
+      }
+      /*
         The covered family (#19). Each has an ordinary, non-zero box, so no
         box arithmetic can tell that a click at its centre lands elsewhere;
         only asking the page what is at that point can.
@@ -165,6 +188,8 @@
         <div id="flat-box"></div>
         <div id="scaled-box"></div>
         <div id="sliver-box"></div>
+        <div id="pixel-box"></div>
+        <div id="speck-box"></div>
         <div id="clipped-box"></div>
         <button id="labelled-button" type="button"><span id="button-label">Label</span></button>
       </div>

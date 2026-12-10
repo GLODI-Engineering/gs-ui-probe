@@ -98,11 +98,13 @@ function pressLandsOn(element, at) {
  * `null` means it would, or that there is nothing to ask:
  *
  * - the target cannot run code in the page (a hand-written `HasBoundingBox`),
- * - or `point` is not inside the box — an offset or an edge anchor aimed
- *   beside the element, at a position the caller worked out. The box is
- *   half-open, like the browser's own hit testing: the `right` and `bottom`
- *   edges are the first pixel past the element, so a point there belongs to
- *   whatever is next to it and is not this check's business.
+ * - or `point` is not inside the box — an offset aimed beside the element,
+ *   at a position the caller worked out. The box is half-open, like the
+ *   browser's own hit testing: `x + width` and `y + height` are the first
+ *   pixel past the element, so a point there belongs to whatever is next to
+ *   it and is not this check's business. Every anchor, the far edges
+ *   included, names a point inside the box (#31), so an anchor without an
+ *   offset is always asked.
  */
 export async function missedBy(element, box, point) {
     if (!canHitTest(element))
