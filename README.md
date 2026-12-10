@@ -329,7 +329,7 @@ Two suites, for two different questions.
 ```sh
 pnpm typecheck
 pnpm test            # 84 unit tests against a recording fake, no browser
-pnpm test:browser    # 33 tests driving a real Chromium
+pnpm test:browser    # 38 tests driving a real Chromium
 ```
 
 `PageLike` is the handful of methods this library actually uses, so a fake
