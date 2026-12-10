@@ -1,6 +1,6 @@
 {
   "name": "gs-ui-probe",
-  "version": "0.4.1",
+  "version": "0.4.4",
   "description": "Drive a web UI the way a person does: real pointer moves, real drags, real keystrokes, against anything you can point at. Playwright underneath, no knowledge of your application.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -25,7 +25,8 @@
     "test": "vitest run",
     "test:browser": "playwright test",
     "build": "tsc -p tsconfig.build.json",
-    "check-dist": "./scripts/check-dist-fresh.sh"
+    "check-dist": "./scripts/check-dist-fresh.sh",
+    "check-release": "./scripts/check-release-names.sh"
   },
   "peerDependencies": {
     "@playwright/test": ">=1.40"

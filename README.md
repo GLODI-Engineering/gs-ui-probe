@@ -22,8 +22,8 @@ Not on npm. The package is consumed straight from git — which is why `dist/` i
 so a tag is the version you pin:
 
 ```sh
-pnpm add git+https://github.com/GLODI-Engineering/gs-ui-probe#v0.4.0
-npm  install github:GLODI-Engineering/gs-ui-probe#v0.4.0
+pnpm add git+https://github.com/GLODI-Engineering/gs-ui-probe#v0.4.4
+npm  install github:GLODI-Engineering/gs-ui-probe#v0.4.4
 ```
 
 `@playwright/test` >= 1.40 is a **peer** dependency: `Probe` wraps a Playwright `Page` and

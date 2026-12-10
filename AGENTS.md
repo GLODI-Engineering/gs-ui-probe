@@ -99,8 +99,10 @@ check-dist` is what keeps that honest, in CI and before a push. So a release
 is:
 
 ```bash
+# set package.json "version" to X.Y.Z and README's install lines to #vX.Y.Z
+# (pnpm check-release fails until they agree)
 pnpm build                       # refresh dist/ — consumers see this, not src/
-pnpm typecheck && pnpm test
+pnpm typecheck && pnpm test && pnpm check-release
 git commit -am "..." && git tag vX.Y.Z && git push --follow-tags
 ```
 
