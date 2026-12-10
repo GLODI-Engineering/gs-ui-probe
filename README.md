@@ -131,7 +131,9 @@ So before every press — `click`, `doubleClick`, `rightClick` and the start of
 a `drag` — the probe travels to the target and asks the page what is at that
 point (`document.elementFromPoint`, in the target's own frame and shadow
 root). The target, or anything inside it, is a hit: clicking a button's label
-clicks the button. An element with `pointer-events: none` is passed through by
+clicks the button. For a target inside a same-origin iframe, each enclosing
+page is asked too, so a modal in the top page over the iframe is a cover even
+though the iframe's own document cannot see it. An element with `pointer-events: none` is passed through by
 `elementFromPoint` exactly as by the press, so a transparent overlay is not a
 cover.
 
@@ -329,7 +331,7 @@ Two suites, for two different questions.
 ```sh
 pnpm typecheck
 pnpm test            # 84 unit tests against a recording fake, no browser
-pnpm test:browser    # 38 tests driving a real Chromium
+pnpm test:browser    # 40 tests driving a real Chromium
 ```
 
 `PageLike` is the handful of methods this library actually uses, so a fake

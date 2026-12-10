@@ -23,26 +23,15 @@ function canHitTest(value) {
  * viewport coordinate, because the box `boundingBox()` reports is in the top
  * frame's viewport and `elementFromPoint` works in the element's own frame.
  * Re-reading the box here and adding the offset is right in either.
+ *
+ * Inside an iframe that is only half the question. The frame's own hit test
+ * cannot see anything in the documents around it, so a cover over the iframe
+ * — a modal in the top page — is invisible to it, while the press, which the
+ * top page dispatches, lands on that cover (#32). So after the element's own
+ * frame answers, the point is carried out through each enclosing frame and
+ * every one of them is asked whether it is still the iframe there.
  */
 function pressLandsOn(element, at) {
-    const rect = element.getBoundingClientRect();
-    const x = rect.left + at.dx;
-    const y = rect.top + at.dy;
-    // The element's own tree: `document.elementFromPoint` stops at the
-    // outermost shadow host, which is never a target inside a shadow root.
-    const root = element.getRootNode();
-    const scope = typeof root.elementFromPoint === "function" ? root : element.ownerDocument;
-    const found = scope.elementFromPoint(x, y);
-    // The target or anything inside it — a button's label is the button.
-    // Walked by hand rather than with `contains` so a hit inside the target's
-    // own shadow root counts too. `pointer-events: none` needs no rule here:
-    // `elementFromPoint` skips such an element, exactly as the press does.
-    for (let node = found; node; node = node.parentNode ?? node.host ?? null) {
-        if (node === element)
-            return null;
-    }
-    if (!found)
-        return { covering: null, contains: false };
     const name = (of) => {
         let text = of.localName;
         if (of.id)
@@ -51,12 +40,57 @@ function pressLandsOn(element, at) {
             text += `.${cls}`;
         return text;
     };
-    // A bare `div` says little; its parent usually says what it belongs to.
-    let covering = name(found);
-    if (!found.id && found.classList.length === 0 && found.parentElement) {
-        covering = `${name(found.parentElement)} > ${covering}`;
+    const missed = (found, target) => {
+        if (!found)
+            return { covering: null, contains: false };
+        // A bare `div` says little; its parent usually says what it belongs to.
+        let covering = name(found);
+        if (!found.id && found.classList.length === 0 && found.parentElement) {
+            covering = `${name(found.parentElement)} > ${covering}`;
+        }
+        return { covering, contains: found.contains(target) };
+    };
+    // The element's own tree: `document.elementFromPoint` stops at the
+    // outermost shadow host, which is never a target inside a shadow root. A
+    // shadow root's answer still reaches outside it — a cover in the document
+    // around the host comes back as itself.
+    const hitIn = (of, x, y) => {
+        const root = of.getRootNode();
+        const scope = typeof root.elementFromPoint === "function" ? root : of.ownerDocument;
+        return scope.elementFromPoint(x, y);
+    };
+    const rect = element.getBoundingClientRect();
+    let x = rect.left + at.dx;
+    let y = rect.top + at.dy;
+    const found = hitIn(element, x, y);
+    // The target or anything inside it — a button's label is the button.
+    // Walked by hand rather than with `contains` so a hit inside the target's
+    // own shadow root counts too. `pointer-events: none` needs no rule here:
+    // `elementFromPoint` skips such an element, exactly as the press does.
+    let inside = false;
+    for (let node = found; node; node = node.parentNode ?? node.host ?? null) {
+        if (node === element) {
+            inside = true;
+            break;
+        }
     }
-    return { covering, contains: found.contains(element) };
+    if (!inside)
+        return missed(found, element);
+    // Out through the enclosing frames. `frameElement` is null across an
+    // origin boundary, where the page may not look and this check stops. The
+    // frame's content starts inside its border and padding, and a transformed
+    // iframe is not accounted for: its box and its content no longer agree.
+    for (let frame = element.ownerDocument.defaultView?.frameElement ?? null; frame; frame = frame.ownerDocument.defaultView?.frameElement ?? null) {
+        const box = frame.getBoundingClientRect();
+        const style = frame.ownerDocument.defaultView?.getComputedStyle(frame);
+        x += box.left + frame.clientLeft + (parseFloat(style?.paddingLeft ?? "") || 0);
+        y += box.top + frame.clientTop + (parseFloat(style?.paddingTop ?? "") || 0);
+        const outer = hitIn(frame, x, y);
+        // An iframe has no rendered children, so only the frame itself is a hit.
+        if (outer !== frame)
+            return missed(outer, frame);
+    }
+    return null;
 }
 /**
  * Ask the page whether a press at `point` would reach `element`.

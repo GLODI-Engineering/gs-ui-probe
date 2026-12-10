@@ -15,7 +15,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { Probe, anchorPoint } from "../../src/index.js";
 import type { PageLike } from "../../src/index.js";
-import { clearEvents, openFixture } from "./fixture.js";
+import { clearEvents, loggedEvents, openFixture, sequence } from "./fixture.js";
 
 function probeFor(page: Page): Probe {
   const pageLike: PageLike = page;
@@ -176,5 +176,66 @@ test.describe("a target inside an iframe", () => {
 
     expectCovered(error, "div#frame-cover");
     expect(await pressesIn(target)).toEqual([]);
+  });
+
+  test("is refused under a cover in the outer document, over the iframe", async ({ page }) => {
+    const target = button(page);
+    await showVeil(page);
+    const box = (await target.boundingBox())!;
+    const centre = anchorPoint(box, "center");
+    // The premise, both halves: the top document delivers the press to the
+    // veil, while the frame's own hit test, which cannot see the veil, still
+    // answers with the button.
+    expect(await topHitAt(page, centre)).toBe("veil");
+    expect(
+      await target.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const found = element.ownerDocument.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+        );
+        return found?.id ?? null;
+      }),
+    ).toBe("frame-button");
+
+    await watchPresses(target);
+    await clearEvents(page);
+    const error = await clickError(probeFor(page), target);
+
+    expectCovered(error, "div#veil");
+    expect(await pressesIn(target)).toEqual([]);
+    expect(sequence(await loggedEvents(page), "mousedown", "mouseup", "click")).toEqual([]);
+  });
+
+  test("is pressed beside a cover over the same iframe that stops short of it", async ({
+    page,
+  }) => {
+    const target = button(page);
+    const box = (await target.boundingBox())!;
+    const frameBox = (await page.locator("#frame").boundingBox())!;
+    // A cover in the top page over the iframe's left part, ending one pixel
+    // before the button. The press is aimed 3 px inside the button's left
+    // edge, so a point carried out of the frame without its 3 px border and
+    // 7 px padding lands on the cover; the right one lands beside it.
+    await page.evaluate(
+      ({ left, top, width, height }) => {
+        const cover = document.createElement("div");
+        cover.id = "side-cover";
+        cover.style.cssText =
+          `position: fixed; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px;`;
+        document.body.appendChild(cover);
+      },
+      { left: frameBox.x, top: frameBox.y, width: box.x - 1 - frameBox.x, height: frameBox.height },
+    );
+    const aim = { element: target, anchor: "left" as const, offset: { x: 3 } };
+    expect(await topHitAt(page, { x: box.x + 3, y: box.y + box.height / 2 })).toBe("frame");
+    expect(await topHitAt(page, { x: box.x + 3 - 10, y: box.y + box.height / 2 })).toBe(
+      "side-cover",
+    );
+
+    await watchPresses(target);
+    await probeFor(page).click(aim);
+
+    expect(await pressesIn(target)).toEqual(clicked("frame-button"));
   });
 });

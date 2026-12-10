@@ -56,7 +56,7 @@ Run all four before pushing, never after:
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, strict, no ambient type packages
 pnpm test          # 84 unit tests against the PageLike fake, no browser
-pnpm test:browser  # 38 tests driving a real Chromium against a fixture page
+pnpm test:browser  # 40 tests driving a real Chromium against a fixture page
 pnpm check-dist    # pnpm build, then: does dist/ match what is committed?
 ```
 
@@ -122,7 +122,7 @@ own arithmetic and it runs in under a second. Keep it browser-free — the
 speed is the point, and a fake that has to be a browser is just a worse
 browser.
 
-**`tests/browser/*.browser.ts` — a real Chromium, 38 tests.** They load
+**`tests/browser/*.browser.ts` — a real Chromium, 40 tests.** They load
 `tests/browser/fixture.html` over `file://` — a button, a canvas, a text
 input, one button in an open shadow root and one in an iframe, and a script logging every event the page receives into
 `window.__probeEvents` — and assert on what arrived. The fake can say the
