@@ -8,7 +8,8 @@
  */
 
 export type Action =
-  | { kind: "move"; to: string; px: number }
+  /** `px` is the distance travelled, absent when the target never resolved (#22). */
+  | { kind: "move"; to: string; px?: number }
   | { kind: "click"; to: string; button?: string }
   | { kind: "doubleClick"; to: string }
   | { kind: "drag"; from: string; to: string }
@@ -27,7 +28,7 @@ export interface RecordedAction {
 export function describeAction(action: Action): string {
   switch (action.kind) {
     case "move":
-      return `move to ${action.to} (${action.px}px)`;
+      return action.px === undefined ? `move to ${action.to}` : `move to ${action.to} (${action.px}px)`;
     case "click":
       return `${action.button && action.button !== "left" ? `${action.button}-` : ""}click ${action.to}`;
     case "doubleClick":

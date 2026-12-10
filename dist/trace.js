@@ -9,7 +9,7 @@
 export function describeAction(action) {
     switch (action.kind) {
         case "move":
-            return `move to ${action.to} (${action.px}px)`;
+            return action.px === undefined ? `move to ${action.to}` : `move to ${action.to} (${action.px}px)`;
         case "click":
             return `${action.button && action.button !== "left" ? `${action.button}-` : ""}click ${action.to}`;
         case "doubleClick":

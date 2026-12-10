@@ -6,10 +6,12 @@
  * like it did, and a trace is the cheapest way to answer it — far cheaper
  * than re-running with a video and watching.
  */
-export type Action = {
+export type Action = 
+/** `px` is the distance travelled, absent when the target never resolved (#22). */
+{
     kind: "move";
     to: string;
-    px: number;
+    px?: number;
 } | {
     kind: "click";
     to: string;

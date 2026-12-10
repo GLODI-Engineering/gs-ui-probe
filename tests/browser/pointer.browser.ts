@@ -336,8 +336,13 @@ test("a zero-size target is refused, and the page receives nothing", async ({ pa
   // Not one mousemove either: the refusal happens while resolving, before
   // the pointer travels.
   await clearEvents(page);
-  await expect(probe.moveTo(zero)).rejects.toThrow(/zero size/);
+  const refusedMove = await probe.moveTo(zero).catch((error: unknown) => error);
+  expect(refusedMove).toBeInstanceOf(TargetHasNoAreaError);
+  expect((refusedMove as Error).message).toMatch(/zero size/);
   expect(await loggedEvents(page)).toEqual([]);
+  // Recorded, and carrying its trace, like a refused click (#22).
+  expect(isTracedError(refusedMove) && refusedMove.probeAction.action.kind).toBe("move");
+  expect(probe.trace.format()).toMatch(/move to .* <-- FAILED$/);
 
   // And this is what it was refusing to do, done by hand: aim at the centre
   // of the box Chromium reported, and click there. The event arrives on

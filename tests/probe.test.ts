@@ -715,6 +715,65 @@ describe("the trace", () => {
     expect((error as Error).cause).toBe(thrown);
   });
 
+  /**
+   * #22. `moveTo` and `dragBy` used to resolve their target before
+   * `trace.record`, so a refusal there came out bare: no `probeAction`, no
+   * history in the message, and no line in the trace at all.
+   */
+  it("records a refused moveTo as a failed line with no distance", async () => {
+    const page = new FakePage();
+    const probe = probeOn(page);
+    await probe.press("Enter");
+    const error = await probe
+      .moveTo({ element: missingElement(), as: "the palette" })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TargetNotVisibleError);
+    expect(isTracedError(error)).toBe(true);
+    if (!isTracedError(error)) return;
+    expect(error.probeAction.action).toEqual({ kind: "move", to: "the palette" });
+    expect(error.probeAction.trace).toContain("press Enter");
+    expect(error.message).toMatch(/^move to the palette failed: Cannot aim at the palette/);
+    expect(probe.trace.format()).toMatch(/move to the palette <-- FAILED$/);
+    expect(probe.trace.actions.at(-1)?.action).toEqual({ kind: "move", to: "the palette" });
+    // Nothing reached the page.
+    expect(page.moves()).toEqual([]);
+  });
+
+  it("keeps the distance on a move that succeeds", async () => {
+    const page = new FakePage();
+    const probe = probeOn(page);
+    await probe.moveTo({ x: 30, y: 40 });
+    expect(probe.trace.actions.at(-1)?.action).toEqual({ kind: "move", to: "(30, 40)", px: 50 });
+    expect(probe.trace.format()).toContain("move to (30, 40) (50px)");
+  });
+
+  it("records a refused dragBy as a failed drag, before anything is pressed", async () => {
+    const page = new FakePage();
+    const probe = probeOn(page);
+    const error = await probe
+      .dragBy({ element: missingElement(), as: "the node" }, 60, -20)
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TargetNotVisibleError);
+    expect(isTracedError(error) && error.probeAction.action).toEqual({
+      kind: "drag",
+      from: "the node",
+      to: "by (60, -20)",
+    });
+    expect(probe.trace.format()).toMatch(/drag the node -> by \(60, -20\) <-- FAILED$/);
+    expect(page.kinds()).toEqual([]);
+  });
+
+  it("records a dragBy that succeeds as one drag line, to where it ended", async () => {
+    const page = new FakePage();
+    const probe = probeOn(page);
+    await probe.dragBy({ element: button, as: "the node" }, 60, -20);
+    expect(probe.trace.actions.map((entry) => entry.action)).toEqual([
+      { kind: "drag", from: "the node", to: "(200, 100)" },
+    ]);
+  });
+
   it("reports each action as it happens, for a live log", async () => {
     const page = new FakePage();
     const seen: string[] = [];
