@@ -56,7 +56,7 @@ Run all four before pushing, never after:
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, strict, no ambient type packages
 pnpm test          # 84 unit tests against the PageLike fake, no browser
-pnpm test:browser  # 33 tests driving a real Chromium against a fixture page
+pnpm test:browser  # 40 tests driving a real Chromium against a fixture page
 pnpm check-dist    # pnpm build, then: does dist/ match what is committed?
 ```
 
@@ -122,9 +122,9 @@ own arithmetic and it runs in under a second. Keep it browser-free — the
 speed is the point, and a fake that has to be a browser is just a worse
 browser.
 
-**`tests/browser/*.browser.ts` — a real Chromium, 33 tests.** They load
+**`tests/browser/*.browser.ts` — a real Chromium, 40 tests.** They load
 `tests/browser/fixture.html` over `file://` — a button, a canvas, a text
-input, and a script logging every event the page receives into
+input, one button in an open shadow root and one in an iframe, and a script logging every event the page receives into
 `window.__probeEvents` — and assert on what arrived. The fake can say the
 probe called `mouse.down()` and then forty `mouse.move()`s; only a browser
 says whether that is a drag. So this half owns the questions the fake cannot
@@ -139,7 +139,10 @@ zero-size element is refused rather than clicked through, which only a
 browser can establish, because only a browser reports a box for one (#16); and that a target with a whole box
 which a press would still miss — clipped away, or under a cover — is refused
 naming what is there, while a hit on its descendant or through a
-`pointer-events: none` cover is not (#19). The fake's elements answer the
+`pointer-events: none` cover is not (#19); and that the hit test is asked in
+the target's own tree, so a button inside a shadow root or an iframe is
+pressed when it is clear and refused, naming the cover, when it is not (#32).
+The fake's elements answer the
 hit test from a script, so they can only check *when* it is asked; whether
 the answer agrees with where Chromium delivers the press is the browser's.
 
