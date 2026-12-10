@@ -55,7 +55,7 @@ Run all four before pushing, never after:
 ```bash
 pnpm install --frozen-lockfile
 pnpm typecheck     # tsc --noEmit, strict, no ambient type packages
-pnpm test          # 91 unit tests against the PageLike fake, no browser
+pnpm test          # 95 unit tests against the PageLike fake, no browser
 pnpm test:browser  # 97 tests driving a real Chromium against a fixture page
 pnpm check-dist    # pnpm build, then: does dist/ match what is committed?
 ```
@@ -113,7 +113,7 @@ Then bump the tag in whatever depends on it.
 Two suites, and knowing which one a change belongs in is most of the
 discipline.
 
-**`tests/*.test.ts` — the fake, 91 tests, no browser.** They run against
+**`tests/*.test.ts` — the fake, 95 tests, no browser.** They run against
 `tests/fake-page.ts`, a recorder implementing the `PageLike` methods, and
 assert on the call stream it captures: how many moves a leg produced, where
 they landed, the easing, the anchor arithmetic, which modifiers were held and

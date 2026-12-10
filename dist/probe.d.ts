@@ -132,6 +132,17 @@ export declare class Probe {
     get position(): Point;
     /** Resolve a target without moving. */
     pointOf(target: Target): Promise<Point>;
+    /**
+     * Travel to `target` without pressing.
+     *
+     * Recorded before the target is resolved, like every other action, so a
+     * refusal leaves a `move to … <-- FAILED` line and the error carries
+     * `probeAction` and the trace (#22). The distance is only known once the
+     * target is a coordinate, so it is added to the recorded line then: a move
+     * that succeeds reads `move to X (120px)`, a refused one has no distance,
+     * and `onAction`, which is called as the move starts, is called before the
+     * distance is known.
+     */
     moveTo(target: Target): Promise<Point>;
     click(target: Target, options?: ClickOptions): Promise<void>;
     doubleClick(target: Target, options?: ClickOptions): Promise<void>;
@@ -148,8 +159,18 @@ export declare class Probe {
      * exit path for exactly that case — see `withButtonHeld` (#18).
      */
     drag(from: Target, to: Target, options?: DragOptions): Promise<void>;
-    /** Drag from a target by a pixel offset. */
+    /**
+     * Drag from a target by a pixel offset.
+     *
+     * The offset is from where `from` is *before* the press, so `from` is
+     * resolved first — inside the recorded action, so a refusal there is a
+     * failed `drag` line with the trace on the error, as for `drag` (#22). The
+     * line names the offset until the destination is known, `drag X -> by (60,
+     * -20)`, and the point it resolved to after: `drag X -> (200, 100)`.
+     */
     dragBy(from: Target, dx: number, dy: number, options?: DragOptions): Promise<void>;
+    /** The body of `drag` and `dragBy`, run inside the action they record. */
+    private dragAlong;
     /** Rubber-band from one corner to another. */
     marquee(from: Target, to: Target, options?: DragOptions): Promise<void>;
     wheel(target: Target, deltaY: number, deltaX?: number): Promise<void>;

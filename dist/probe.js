@@ -61,9 +61,22 @@ export class Probe {
     async pointOf(target) {
         return await resolveTarget(target);
     }
+    /**
+     * Travel to `target` without pressing.
+     *
+     * Recorded before the target is resolved, like every other action, so a
+     * refusal leaves a `move to … <-- FAILED` line and the error carries
+     * `probeAction` and the trace (#22). The distance is only known once the
+     * target is a coordinate, so it is added to the recorded line then: a move
+     * that succeeds reads `move to X (120px)`, a refused one has no distance,
+     * and `onAction`, which is called as the move starts, is called before the
+     * distance is known.
+     */
     async moveTo(target) {
-        const aim = jitter(await resolveTarget(target), this.options.jitterPx, this.random);
-        return await this.trace.record({ kind: "move", to: describeTarget(target), px: Math.round(distance(this.cursor, aim)) }, async () => {
+        const action = { kind: "move", to: describeTarget(target) };
+        return await this.trace.record(action, async () => {
+            const aim = jitter(await resolveTarget(target), this.options.jitterPx, this.random);
+            action.px = Math.round(distance(this.cursor, aim));
             await this.travel(aim);
             return aim;
         });
@@ -114,33 +127,53 @@ export class Probe {
      * exit path for exactly that case — see `withButtonHeld` (#18).
      */
     async drag(from, to, options = {}) {
-        await this.trace.record({ kind: "drag", from: describeTarget(from), to: describeTarget(to) }, async () => {
-            // The start is hit-tested like a click — a press there that lands on
-            // a cover drags the cover. The destination is not: see
-            // `reachToPress`.
-            await this.reachToPress(from);
-            await this.withModifiers(options.modifiers ?? [], async () => {
-                // Everything between the press and the release is inside the body,
-                // so a throw from any of it still releases the button: the
-                // waypoints, the destination, the journey, the waits. See
-                // `withButtonHeld` for why that matters more than this drag.
-                await this.withButtonHeld(options.button ?? "left", async () => {
-                    await this.page.waitForTimeout(options.holdMs ?? 40);
-                    const via = [];
-                    for (const waypoint of options.via ?? [])
-                        via.push(await resolveTarget(waypoint));
-                    const end = jitter(await resolveTarget(to), this.options.jitterPx, this.random);
-                    await this.travel(end, via);
-                    await this.page.waitForTimeout(options.dropDelayMs ?? 40);
-                });
-            });
-            await this.settle();
+        const action = { kind: "drag", from: describeTarget(from), to: describeTarget(to) };
+        await this.trace.record(action, () => this.dragAlong(from, to, options));
+    }
+    /**
+     * Drag from a target by a pixel offset.
+     *
+     * The offset is from where `from` is *before* the press, so `from` is
+     * resolved first — inside the recorded action, so a refusal there is a
+     * failed `drag` line with the trace on the error, as for `drag` (#22). The
+     * line names the offset until the destination is known, `drag X -> by (60,
+     * -20)`, and the point it resolved to after: `drag X -> (200, 100)`.
+     */
+    async dragBy(from, dx, dy, options = {}) {
+        const action = {
+            kind: "drag",
+            from: describeTarget(from),
+            to: `by (${dx}, ${dy})`,
+        };
+        await this.trace.record(action, async () => {
+            const origin = await resolveTarget(from);
+            const to = { x: origin.x + dx, y: origin.y + dy };
+            action.to = describeTarget(to);
+            await this.dragAlong(from, to, options);
         });
     }
-    /** Drag from a target by a pixel offset. */
-    async dragBy(from, dx, dy, options = {}) {
-        const origin = await resolveTarget(from);
-        await this.drag(from, { x: origin.x + dx, y: origin.y + dy }, options);
+    /** The body of `drag` and `dragBy`, run inside the action they record. */
+    async dragAlong(from, to, options) {
+        // The start is hit-tested like a click — a press there that lands on
+        // a cover drags the cover. The destination is not: see
+        // `reachToPress`.
+        await this.reachToPress(from);
+        await this.withModifiers(options.modifiers ?? [], async () => {
+            // Everything between the press and the release is inside the body,
+            // so a throw from any of it still releases the button: the
+            // waypoints, the destination, the journey, the waits. See
+            // `withButtonHeld` for why that matters more than this drag.
+            await this.withButtonHeld(options.button ?? "left", async () => {
+                await this.page.waitForTimeout(options.holdMs ?? 40);
+                const via = [];
+                for (const waypoint of options.via ?? [])
+                    via.push(await resolveTarget(waypoint));
+                const end = jitter(await resolveTarget(to), this.options.jitterPx, this.random);
+                await this.travel(end, via);
+                await this.page.waitForTimeout(options.dropDelayMs ?? 40);
+            });
+        });
+        await this.settle();
     }
     /** Rubber-band from one corner to another. */
     async marquee(from, to, options = {}) {

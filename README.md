@@ -296,6 +296,14 @@ afterwards) and `originalMessage` (what the error said before any of this was ad
 value that is not an `Error` has no class to keep, so that one is wrapped, with `cause` pointing
 at it. `isTracedError(error)` is the type guard.
 
+That includes `moveTo` and `dragBy`, which work out a distance or a destination from their
+target and used to resolve it before recording, so a refusal there left no line and no
+`probeAction` (#22). They now record first, like every other action. A refused move reads
+`move to the palette <-- FAILED` with no distance, since the target never became a
+coordinate; one that succeeds reads `move to the palette (120px)`. A refused `dragBy` reads
+`drag X -> by (60, -20) <-- FAILED`, and one that resolved reads `drag X -> (200, 100)`.
+`onAction` hears of a move as it starts, before its distance is known.
+
 ```ts
 import { describeAction, Probe } from "gs-ui-probe";
 
