@@ -242,8 +242,8 @@ try {
 | `dragBy(from, dx, dy)` | |
 | `marquee(from, to)` | rubber-band |
 | `wheel(target, deltaY, deltaX?)` | |
-| `press("Control+z")` or `press(["Escape", "Enter"])` | a chord's letter arrives as a keyboard sends it — see **Testing it** |
-| `type(text, {delayMs})` | |
+| `press("Control+z")` or `press(["Escape", "Enter"])` | keys arrive as a US keyboard sends them — see **The probe types as a US keyboard** |
+| `type(text, {delayMs})` | one keystroke per character, shifted characters with Shift held — same section |
 | `withModifiers(mods, fn)` | held for the duration; every one released even if `fn` throws, and the release never replaces `fn`'s error |
 | `settle(ms?)` | |
 
@@ -371,7 +371,8 @@ what the page got: that the moves between a press and a release carry the
 held button, so a listener sees a drag and the canvas actually draws; that
 `doubleClick` coalesces into one `dblclick` with `detail: 2` while two
 separate clicks do not; that `press("Control+Z")` arrives as a `keydown` of
-`"z"` with `ctrlKey` set and `shiftKey` clear; that a `wheel` delta arrives as
+`"z"` with `ctrlKey` set and `shiftKey` clear, while a capital or a US-shifted
+symbol arrives with Shift held around it and lands in the field; that a `wheel` delta arrives as
 a `wheel` event rather than being swallowed; that a zero-size target is refused, and that the click it
 refuses really would have landed on the parent; that a clipped-away target and one under an overlay
 are refused naming what is there, that a cover which clears within the wait is waited out, and that
@@ -385,16 +386,39 @@ The first run needs the browser:
 pnpm exec playwright install chromium
 ```
 
-**Chords are sent as a keyboard sends them.** Playwright, given
-`"Control+Z"`, presses the *character* `Z` with Shift up — `event.key === "Z"`
-with `shiftKey` false, a pair no physical keyboard produces, so a handler
-written as `event.key === "z" && event.ctrlKey` never fired for it. `press`
-now lower-cases a chord's final letter unless `Shift` is part of the chord:
-`press("Control+Z")` and `press("Control+z")` both arrive as `key: "z"`,
-`code: "KeyZ"`, and `press("Control+Shift+Z")` arrives as `"Z"` with
-`shiftKey` true, as Ctrl+Shift+Z does on a keyboard (#15). A lone key, a named
-key (`"Enter"`, `"F5"`) and a non-letter are forwarded untouched, and the
-trace shows the chord as sent.
+### The probe types as a US keyboard
+
+Playwright's key table is a US one: it sends `!` with the code `Digit1` and
+`?` with `Slash`, whatever the machine's layout. `press` and `type` complete
+that picture, so every keystroke is one a US keyboard produces:
+
+- **A capital is typed with Shift held** (#28). Playwright, given `"Z"`, sends
+  the letter with Shift up. `press("Z")` is sent as `"Shift+Z"`: a `Shift`
+  keydown, `Z` with `shiftKey: true`, then the `Shift` keyup. `type()` does
+  the same for every `A`–`Z` in its text.
+- **So is every symbol a US keyboard shifts** (#40):
+  `` ~ ! @ # $ % ^ & * ( ) _ + { } | : " < > ? ``. `press("!")` arrives as
+  `Shift`, `!` (`code: "Digit1"`, `shiftKey: true`), `Shift` up, and the field
+  receives `!`; `type()` does the same for each of them. In a chord too:
+  `press("Control+!")` is sent as `"Control+Shift+!"`, which is Ctrl+! on a
+  US keyboard.
+- **A chord's letter is lower-cased unless `Shift` is in the chord** (#15).
+  Playwright, given `"Control+Z"`, presses the *character* `Z` with Shift up,
+  so a handler written as `event.key === "z" && event.ctrlKey` never fired
+  for it. `press("Control+Z")` and `press("Control+z")` both arrive as
+  `key: "z"`, `code: "KeyZ"`; `press("Control+Shift+Z")` arrives as `"Z"` with
+  `shiftKey` true, as Ctrl+Shift+Z does.
+
+Everything else — lower-case letters, digits, unshifted symbols such as `=` or
+`/`, named keys (`"Enter"`, `"F5"`) and chords that already say `Shift` — is
+forwarded untouched. `type()` sends the runs between shifted characters to
+Playwright's `type` as they are. The trace shows each key as sent.
+
+Other layouts are out of scope. On AZERTY `!` is unshifted and the digits are
+shifted; on QWERTZ `@` needs AltGr. A page under test that reads `shiftKey`
+sees US keystrokes, as it already saw US key codes. Characters outside the US
+table (`é`, `€`) are not keys to Playwright at all: `press` rejects them and
+`type` inserts them as text, with an `input` event and no keydown.
 
 ## Releasing
 

@@ -549,14 +549,21 @@ describe("keyboard", () => {
     ["Z", "Shift+Z"],
     ["A", "Shift+A"],
     ["z", "z"],
-    // Not letters: forwarded untouched.
-    ["!", "!"],
+    // #40: a US-shifted symbol holds Shift, alone or in a chord.
+    ["!", "Shift+!"],
+    ["?", "Shift+?"],
+    ["+", "Shift++"],
+    ["Control+!", "Control+Shift+!"],
+    ["Control++", "Control+Shift++"],
+    ["Control+Shift+!", "Control+Shift+!"],
+    // Unshifted on a US keyboard: forwarded untouched.
+    ["=", "="],
+    ["/", "/"],
+    ["1", "1"],
     ["Escape", "Escape"],
     ["Enter", "Enter"],
     ["Control+Enter", "Control+Enter"],
     ["Control+F5", "Control+F5"],
-    ["Control++", "Control++"],
-    ["Control+!", "Control+!"],
   ])("sends %s as %s", async (written, sent) => {
     const page = new FakePage();
     const probe = probeOn(page);
@@ -574,19 +581,22 @@ describe("keyboard", () => {
     expect(page.events.find((e) => e.type === "text")).toEqual({ type: "text", text: "100k" });
   });
 
-  it("types each capital with Shift held, and the runs between as text (#28)", async () => {
+  it("types each shifted character with Shift held, and the runs between as text", async () => {
+    // Capitals (#28) and the US-shifted symbols (#40).
     const page = new FakePage();
     const probe = probeOn(page);
-    await probe.type("Hello World!");
+    await probe.type("Hello World! a=b");
     expect(page.events.filter((e) => e.type === "text" || e.type === "keypress")).toEqual([
       { type: "keypress", key: "Shift+H" },
       { type: "text", text: "ello " },
       { type: "keypress", key: "Shift+W" },
-      { type: "text", text: "orld!" },
+      { type: "text", text: "orld" },
+      { type: "keypress", key: "Shift+!" },
+      { type: "text", text: " a=b" },
     ]);
     // One action in the trace, as the caller wrote it.
     expect(probe.trace.actions.map((entry) => entry.action.kind)).toEqual(["type"]);
-    expect(probe.trace.format()).toContain("Hello World!");
+    expect(probe.trace.format()).toContain("Hello World! a=b");
   });
 });
 

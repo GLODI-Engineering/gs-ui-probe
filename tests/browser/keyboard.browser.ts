@@ -99,6 +99,100 @@ test('press("Z") holds Shift around the letter, as a keyboard sends a capital', 
   ]);
 });
 
+/**
+ * #40. The probe types as a US keyboard: every character a US keyboard
+ * shifts arrives with Shift held around it and the US key code Playwright
+ * already sends for it, and the field receives the character.
+ */
+const US_SHIFTED: Array<[string, string]> = [
+  ["~", "Backquote"],
+  ["!", "Digit1"],
+  ["@", "Digit2"],
+  ["#", "Digit3"],
+  ["$", "Digit4"],
+  ["%", "Digit5"],
+  ["^", "Digit6"],
+  ["&", "Digit7"],
+  ["*", "Digit8"],
+  ["(", "Digit9"],
+  [")", "Digit0"],
+  ["_", "Minus"],
+  ["+", "Equal"],
+  ["{", "BracketLeft"],
+  ["}", "BracketRight"],
+  ["|", "Backslash"],
+  [":", "Semicolon"],
+  ['"', "Quote"],
+  ["<", "Comma"],
+  [">", "Period"],
+  ["?", "Slash"],
+];
+
+for (const [char, code] of US_SHIFTED) {
+  test(`press(${JSON.stringify(char)}) holds Shift, as a US keyboard types it`, async ({ page }) => {
+    const probe = new Probe(page, { settleMs: 5 });
+    const input = page.locator("#text-input");
+    await probe.click(input);
+    await clearEvents(page);
+    await probe.press(char);
+
+    const events = await loggedEvents(page);
+    expect(events.map((event) => [event.type, event.key ?? event.value, event.code, event.shiftKey])).toEqual([
+      ["keydown", "Shift", "ShiftLeft", true],
+      ["keydown", char, code, true],
+      ["input", char, undefined, false],
+      ["keyup", char, code, true],
+      ["keyup", "Shift", "ShiftLeft", false],
+    ]);
+    expect(await input.inputValue()).toBe(char);
+  });
+}
+
+test("type() holds Shift for every US-shifted character, and not for the rest", async ({
+  page,
+}) => {
+  const probe = new Probe(page, { settleMs: 5, typeDelayMs: 1 });
+  const input = page.locator("#text-input");
+  const text = 'a=1; b: "x" <y> ~z? 2+2';
+  await probe.click(input);
+  await clearEvents(page);
+  await probe.type(text);
+
+  const downs = (await loggedEvents(page)).filter((event) => event.type === "keydown");
+  const shifted = new Set('~!@#$%^&*()_+{}|:"<>?');
+  // Each character is one keydown, preceded by a Shift keydown exactly when
+  // a US keyboard shifts it.
+  const expected: Array<[string, boolean]> = [];
+  for (const char of text) {
+    if (shifted.has(char)) expected.push(["Shift", true]);
+    expected.push([char, shifted.has(char)]);
+  }
+  expect(downs.map((event) => [event.key, event.shiftKey])).toEqual(expected);
+  expect(await input.inputValue()).toBe(text);
+});
+
+for (const [written, char, code] of [
+  ["Control+!", "!", "Digit1"],
+  ["Control++", "+", "Equal"],
+] as const) {
+  test(`press("${written}") holds Shift as well, as a US keyboard sends it`, async ({ page }) => {
+    // Ctrl+! on a US keyboard is Ctrl+Shift+1: the `!` arrives with both held.
+    const probe = new Probe(page, { settleMs: 5 });
+    await clearEvents(page);
+    await probe.press(written);
+    const events = await loggedEvents(page);
+    expect(events.map((event) => [event.type, event.key])).toEqual([
+      ["keydown", "Control"],
+      ["keydown", "Shift"],
+      ["keydown", char],
+      ["keyup", char],
+      ["keyup", "Shift"],
+      ["keyup", "Control"],
+    ]);
+    expect(events[2]).toMatchObject({ ctrlKey: true, shiftKey: true, code });
+  });
+}
+
 test("a press sequence arrives in order, each key released", async ({ page }) => {
   const probe = new Probe(page, { settleMs: 5 });
   await clearEvents(page);
@@ -123,7 +217,8 @@ test("type() reaches a real field, one keystroke at a time", async ({ page }) =>
   const events = await loggedEvents(page);
   // Per character, with the field's value updating as it goes — not one
   // `insertText` that a field listening for keystrokes never notices. The
-  // capital is typed with Shift held around it (#28), as a person types it.
+  // capital is typed with Shift held around it (#28), as a person types it,
+  // and so is the `!`, which a US keyboard shifts too (#40).
   expect(events.map((event) => [event.type, event.key ?? event.value, event.shiftKey])).toEqual([
     ["keydown", "Shift", true],
     ["keydown", "H", true],
@@ -133,9 +228,11 @@ test("type() reaches a real field, one keystroke at a time", async ({ page }) =>
     ["keydown", "i", false],
     ["input", "Hi", false],
     ["keyup", "i", false],
-    ["keydown", "!", false],
+    ["keydown", "Shift", true],
+    ["keydown", "!", true],
     ["input", "Hi!", false],
-    ["keyup", "!", false],
+    ["keyup", "!", true],
+    ["keyup", "Shift", false],
   ]);
   expect(await input.inputValue()).toBe("Hi!");
 });
