@@ -99,7 +99,10 @@ export function fakeElement(
     hitTests,
     boundingBox: async () => box,
     evaluate: async <R, Arg>(_run: (element: Element, arg: Arg) => R, arg: Arg): Promise<R> => {
-      hitTests.push(arg as { dx: number; dy: number });
+      // Only the offset: the box size and the press point that travel with
+      // it are for the page's arithmetic, which the fake does not do.
+      const { dx, dy } = arg as { dx: number; dy: number };
+      hitTests.push({ dx, dy });
       const verdict = hits[Math.min(answered, hits.length - 1)] ?? null;
       answered += 1;
       return verdict as R;

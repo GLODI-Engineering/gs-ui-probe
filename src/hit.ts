@@ -51,21 +51,41 @@ function canHitTest(value: HasBoundingBox): value is HitTestable {
 }
 
 /**
+ * What `pressLandsOn` is told about the press: its offset into the box
+ * `boundingBox()` reported, that box's size, and the press point itself — all
+ * in the top page's viewport.
+ */
+interface PressAt {
+  dx: number;
+  dy: number;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+}
+
+/**
  * Runs in the page, so it must stand alone: no closure, no imports.
  *
- * The point arrives relative to the element's own box rather than as a
- * viewport coordinate, because the box `boundingBox()` reports is in the top
- * frame's viewport and `elementFromPoint` works in the element's own frame.
- * Re-reading the box here and adding the offset is right in either.
+ * The point arrives as an offset into the box `boundingBox()` reported, with
+ * that box's size, because that box is in the top page's viewport and
+ * `elementFromPoint` works in the element's own frame. The two differ by the
+ * frame's position and, when the frame or anything around it is transformed,
+ * by a scale as well (#37): a `scale(0.5)` iframe shows a 120 px button as
+ * 60 px. So the point is carried in as the same *fraction* of the element's
+ * own box, which is right in either, scaled or not. A rotation or a skew is
+ * only approximated: both boxes are then the bounding boxes of a turned
+ * shape, and the fraction is exact at the centre and nowhere else.
  *
  * Inside an iframe that is only half the question. The frame's own hit test
  * cannot see anything in the documents around it, so a cover over the iframe
  * — a modal in the top page — is invisible to it, while the press, which the
  * top page dispatches, lands on that cover (#32). So after the element's own
  * frame answers, the point is carried out through each enclosing frame and
- * every one of them is asked whether it is still the iframe there.
+ * every one of them is asked whether it is still the iframe there. The top
+ * page is asked at the press point itself, which needs no arithmetic at all.
  */
-function pressLandsOn(element: Element, at: { dx: number; dy: number }): HitMiss | null {
+function pressLandsOn(element: Element, at: PressAt): HitMiss | null {
   const name = (of: Element): string => {
     let text = of.localName;
     if (of.id) text += `#${of.id}`;
@@ -92,8 +112,8 @@ function pressLandsOn(element: Element, at: { dx: number; dy: number }): HitMiss
   };
 
   const rect = element.getBoundingClientRect();
-  let x = rect.left + at.dx;
-  let y = rect.top + at.dy;
+  let x = rect.left + (at.dx / at.width) * rect.width;
+  let y = rect.top + (at.dy / at.height) * rect.height;
   const found = hitIn(element, x, y);
 
   // The target or anything inside it — a button's label is the button.
@@ -110,17 +130,29 @@ function pressLandsOn(element: Element, at: { dx: number; dy: number }): HitMiss
 
   // Out through the enclosing frames. `frameElement` is null across an
   // origin boundary, where the page may not look and this check stops. The
-  // frame's content starts inside its border and padding, and a transformed
-  // iframe is not accounted for: its box and its content no longer agree.
+  // frame's content starts inside its border and padding. A transform on the
+  // frame or around it scales all of that, border and padding included, by
+  // the ratio of the box it is drawn in to its own layout size (`offsetWidth`
+  // is untransformed). In the top page none of this is needed: the press
+  // point is known exactly, and that is where the press goes.
   for (
     let frame = element.ownerDocument.defaultView?.frameElement ?? null;
     frame;
     frame = frame.ownerDocument.defaultView?.frameElement ?? null
   ) {
-    const box = frame.getBoundingClientRect();
-    const style = frame.ownerDocument.defaultView?.getComputedStyle(frame);
-    x += box.left + frame.clientLeft + (parseFloat(style?.paddingLeft ?? "") || 0);
-    y += box.top + frame.clientTop + (parseFloat(style?.paddingTop ?? "") || 0);
+    const view = frame.ownerDocument.defaultView;
+    if (view && view === view.top) {
+      x = at.x;
+      y = at.y;
+    } else {
+      const box = frame.getBoundingClientRect();
+      const style = view?.getComputedStyle(frame);
+      const html = frame as HTMLElement;
+      const sx = html.offsetWidth > 0 ? box.width / html.offsetWidth : 1;
+      const sy = html.offsetHeight > 0 ? box.height / html.offsetHeight : 1;
+      x = box.left + (frame.clientLeft + (parseFloat(style?.paddingLeft ?? "") || 0) + x) * sx;
+      y = box.top + (frame.clientTop + (parseFloat(style?.paddingTop ?? "") || 0) + y) * sy;
+    }
     const outer = hitIn(frame, x, y);
     // An iframe has no rendered children, so only the frame itself is a hit.
     if (outer !== frame) return missed(outer, frame);
@@ -151,7 +183,8 @@ export async function missedBy(
   const dx = point.x - box.x;
   const dy = point.y - box.y;
   if (!(dx >= 0 && dy >= 0 && dx < box.width && dy < box.height)) return null;
-  return await element.evaluate(pressLandsOn, { dx, dy });
+  const at: PressAt = { dx, dy, width: box.width, height: box.height, x: point.x, y: point.y };
+  return await element.evaluate(pressLandsOn, at);
 }
 
 /**

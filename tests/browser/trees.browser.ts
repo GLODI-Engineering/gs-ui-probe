@@ -324,3 +324,176 @@ test.describe("the walk from the hit to the target", () => {
     await pressLands(page, page.locator("#closed-host"), "closed-host");
   });
 });
+
+/**
+ * #37. An iframe under a CSS transform. Its box in the top page is the
+ * transformed one, while its content keeps its own, untransformed
+ * coordinates, so a point carried between the two by adding offsets lands
+ * somewhere else: inward, a press aimed at the right of the button is tested
+ * at the left of it; outward, a point inside the frame is asked of the top
+ * page as if the frame were full size.
+ *
+ * The frame is scaled to half size from its top-left corner, has a border and
+ * padding like `#frame`, and holds a 120 x 40 button 40 px in and 30 px down.
+ */
+test.describe("a target inside a scaled iframe", () => {
+  const button = (page: Page): Locator => page.frameLocator("#scaled-frame").locator("#scaled-button");
+
+  test.beforeEach(async ({ page }) => {
+    await page.evaluate(() => {
+      const frame = document.createElement("iframe");
+      frame.id = "scaled-frame";
+      frame.title = "scaled frame";
+      frame.style.cssText =
+        "position: absolute; left: 620px; top: 330px; width: 220px; height: 110px;" +
+        " border: 3px solid #888; padding: 7px; transform: scale(0.5); transform-origin: 0 0;";
+      frame.srcdoc =
+        "<!doctype html><body style='margin: 0; padding: 30px 0 0 40px'>" +
+        "<button id='scaled-button' type='button' style='width: 120px; height: 40px'>Scaled</button></body>";
+      document.body.appendChild(frame);
+    });
+    await button(page).waitFor();
+  });
+
+  test("is pressed when nothing covers it", async ({ page }) => {
+    const target = button(page);
+    const box = (await target.boundingBox())!;
+    // The premise: Playwright reports the scaled box.
+    expect(box.width).toBeCloseTo(60, 0);
+    expect(await topHitAt(page, anchorPoint(box, "center"))).toBe("scaled-frame");
+
+    await watchPresses(target);
+    await probeFor(page).click(target);
+    expect(await pressesIn(target)).toEqual(clicked("scaled-button"));
+  });
+
+  test("is pressed at its right edge beside a cover over its left half", async ({ page }) => {
+    // Inward: the cover, inside the frame, spans the button's left half in
+    // the frame's own pixels. The right anchor is 59 px into the 60 px box on
+    // screen, which is 118 px into the button in the frame: clear of it.
+    const target = button(page);
+    await target.evaluate((element) => {
+      const cover = element.ownerDocument.createElement("div");
+      cover.id = "half-cover";
+      cover.style.cssText = "position: fixed; left: 40px; top: 30px; width: 60px; height: 40px;";
+      element.ownerDocument.body.appendChild(cover);
+    });
+
+    await watchPresses(target);
+    await probeFor(page).click({ element: target, anchor: "right" });
+    expect(await pressesIn(target)).toEqual(clicked("scaled-button"));
+  });
+
+  test("is pressed beside a cover in the top page over the frame's lower part", async ({
+    page,
+  }) => {
+    // Outward: the cover is in the top page, over the scaled frame below the
+    // button and clear of it. Carried out at full size — the border, padding
+    // and the button's own offset not halved — the button's centre is asked
+    // about a point 20 px too low, under this cover.
+    const target = button(page);
+    const box = (await target.boundingBox())!;
+    const frameBox = (await page.locator("#scaled-frame").boundingBox())!;
+    await page.evaluate(
+      ({ left, top, width, height }) => {
+        const cover = document.createElement("div");
+        cover.id = "low-cover";
+        cover.style.cssText =
+          `position: fixed; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px;`;
+        document.body.appendChild(cover);
+      },
+      {
+        left: frameBox.x,
+        top: box.y + box.height + 2,
+        width: frameBox.width,
+        height: frameBox.y + frameBox.height - (box.y + box.height + 2),
+      },
+    );
+    expect(await topHitAt(page, anchorPoint(box, "center"))).toBe("scaled-frame");
+
+    await watchPresses(target);
+    await probeFor(page).click(target);
+    expect(await pressesIn(target)).toEqual(clicked("scaled-button"));
+  });
+
+  test("is refused under a cover in the top page over the button", async ({ page }) => {
+    const target = button(page);
+    await showVeil(page);
+    // Above the frame, which was appended after it and would otherwise paint
+    // over it.
+    await page.evaluate(() => {
+      document.getElementById("veil")!.style.zIndex = "1";
+    });
+    const box = (await target.boundingBox())!;
+    expect(await topHitAt(page, anchorPoint(box, "center"))).toBe("veil");
+    await watchPresses(target);
+    const error = await clickError(probeFor(page), target);
+    expectCovered(error, "div#veil");
+    expect(await pressesIn(target)).toEqual([]);
+  });
+
+  test("is refused under a cover inside the frame over the point pressed", async ({ page }) => {
+    // The other side of the inward case: the cover is over the button's right
+    // half in the frame, and the right anchor presses there.
+    const target = button(page);
+    await target.evaluate((element) => {
+      const cover = element.ownerDocument.createElement("div");
+      cover.id = "right-half-cover";
+      cover.style.cssText = "position: fixed; left: 100px; top: 30px; width: 60px; height: 40px;";
+      element.ownerDocument.body.appendChild(cover);
+    });
+
+    await watchPresses(target);
+    const error = await probeFor(page)
+      .click({ element: target, anchor: "right" })
+      .then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+    expectCovered(error, "div#right-half-cover");
+    expect(await pressesIn(target)).toEqual([]);
+  });
+
+  test("is pressed beside a cover in a middle frame, when nested one frame deeper", async ({
+    page,
+  }) => {
+    // Every frame but the outermost is carried out by arithmetic, not by the
+    // press point, so it needs a page of its own between the scaled frame and
+    // the top: the same scaled frame, inside an ordinary iframe, with the
+    // cover in that middle document below the button.
+    await page.evaluate(async () => {
+      const outer = document.createElement("iframe");
+      outer.id = "middle-frame";
+      outer.style.cssText =
+        "position: absolute; left: 560px; top: 380px; width: 300px; height: 200px; border: 0;";
+      document.body.appendChild(outer);
+      await new Promise((done) => setTimeout(done, 0));
+      const middle = outer.contentDocument!;
+      middle.body.style.margin = "0";
+      const inner = middle.createElement("iframe");
+      inner.id = "deep-frame";
+      inner.style.cssText =
+        "position: absolute; left: 20px; top: 20px; width: 220px; height: 110px;" +
+        " border: 3px solid #888; padding: 7px; transform: scale(0.5); transform-origin: 0 0;";
+      inner.srcdoc =
+        "<!doctype html><body style='margin: 0; padding: 30px 0 0 40px'>" +
+        "<button id='deep-button' type='button' style='width: 120px; height: 40px'>Deep</button></body>";
+      middle.body.appendChild(inner);
+    });
+    const deep = page.frameLocator("#middle-frame").frameLocator("#deep-frame");
+    const target = deep.locator("#deep-button");
+    await target.waitFor();
+    // In the middle frame's own pixels, the scaled frame starts at (20, 20)
+    // and the button ends 25 + 20 = 45 px down; the cover starts below that.
+    await page.frameLocator("#middle-frame").locator("body").evaluate((body) => {
+      const cover = body.ownerDocument.createElement("div");
+      cover.id = "middle-cover";
+      cover.style.cssText = "position: absolute; left: 20px; top: 67px; width: 123px; height: 20px;";
+      body.appendChild(cover);
+    });
+
+    await watchPresses(target);
+    await probeFor(page).click(target);
+    expect(await pressesIn(target)).toEqual(clicked("deep-button"));
+  });
+});
