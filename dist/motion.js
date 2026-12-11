@@ -34,7 +34,9 @@ export function makeRandom(seed) {
 export function easeInOutCubic(t) {
     return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 }
+/** The default distance between move events, in pixels: `ProbeOptions.stepPx`. */
 export const DEFAULT_STEP_PX = 24;
+/** The default cap on move events per leg: `ProbeOptions.maxSteps`. */
 export const DEFAULT_MAX_STEPS = 120;
 function interpolate(from, to, stepPx, maxSteps, curvePx, random) {
     const span = Math.hypot(to.x - from.x, to.y - from.y);

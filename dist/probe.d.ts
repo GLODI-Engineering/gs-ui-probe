@@ -26,7 +26,9 @@ import { type Action, Trace } from "./trace.js";
 export declare const DEFAULT_COVERED_WAIT_MS = 1500;
 /** How often a covered target is asked again while waiting. */
 export declare const COVERED_POLL_MS = 50;
+/** A mouse button, as Playwright names it. */
 export type MouseButton = "left" | "right" | "middle";
+/** A modifier key held around a press: see `Probe.withModifiers`. */
 export type Modifier = "Alt" | "Control" | "Meta" | "Shift";
 /** The slice of Playwright's `Page` this library actually uses. */
 export interface PageLike {
@@ -57,6 +59,7 @@ export interface PageLike {
     };
     waitForTimeout(ms: number): Promise<void>;
 }
+/** How a `Probe` moves, pauses and types; every field is optional. */
 export interface ProbeOptions {
     /** Roughly how far the pointer travels between move events. Default 24. */
     stepPx?: number;
@@ -98,8 +101,11 @@ export interface ProbeOptions {
     /** Called with each action as it is recorded. */
     onAction?: (action: Action) => void;
 }
+/** How `drag`, `dragBy` and `marquee` press, hold and release. */
 export interface DragOptions {
+    /** The button held for the drag. Default `"left"`. */
     button?: MouseButton;
+    /** Modifier keys held from before the press until after the release. */
     modifiers?: Modifier[];
     /** Points the drag must pass through, in order. */
     via?: Target[];
@@ -111,22 +117,38 @@ export interface DragOptions {
      * the same tick skips that and the drag silently does nothing.
      */
     holdMs?: number;
-    /** Pause before releasing, so a drop target can register the hover. */
+    /** Pause before releasing, so a drop target can register the hover. Default 40 ms. */
     dropDelayMs?: number;
 }
+/** How `click` presses. `doubleClick` reads only `modifiers`. */
 export interface ClickOptions {
+    /** The button pressed. Default `"left"`. */
     button?: MouseButton;
+    /** Modifier keys held around the press, all released even if it fails. */
     modifiers?: Modifier[];
+    /** The `detail` the press reports. Default 1; use `doubleClick` for a real double-click. */
     clickCount?: number;
 }
+/**
+ * Drives a page the way a person does: travels to each target, then presses, drags or types.
+ *
+ * Wraps a Playwright `Page` (anything satisfying `PageLike`). Every action is recorded on
+ * `trace`, and a failing action throws its own error with that history attached.
+ */
 export declare class Probe {
+    /** Every action this probe has taken, in order; attached to the error of a failing one. */
     readonly trace: Trace;
     private readonly page;
     private readonly options;
     private readonly random;
     private cursor;
     constructor(page: PageLike, options?: ProbeOptions);
-    /** A probe like this one, with some options changed. */
+    /**
+     * A probe like this one, with some options changed; the original is untouched.
+     *
+     * The variant starts its own, empty `trace`, restarts the seeded random stream from `seed`,
+     * and does not inherit `onAction`: pass it again if the variant should report too.
+     */
     with(options: ProbeOptions): Probe;
     /** Where the pointer is, as far as this probe knows. */
     get position(): Point;
@@ -144,8 +166,14 @@ export declare class Probe {
      * distance is known.
      */
     moveTo(target: Target): Promise<Point>;
+    /** Travel to `target` and click it, once its hit test passes. */
     click(target: Target, options?: ClickOptions): Promise<void>;
+    /**
+     * A real double-click, not two clicks: one `dblclick` with `detail: 2`, which a UI listening
+     * for `dblclick` hears and two independent clicks never produce.
+     */
     doubleClick(target: Target, options?: ClickOptions): Promise<void>;
+    /** `click` with the right button. */
     rightClick(target: Target): Promise<void>;
     /**
      * Press at `from`, travel to `to`, release.
@@ -173,6 +201,7 @@ export declare class Probe {
     private dragAlong;
     /** Rubber-band from one corner to another. */
     marquee(from: Target, to: Target, options?: DragOptions): Promise<void>;
+    /** Travel to `target`, then scroll the wheel by `deltaY` (and `deltaX`, default 0) pixels. */
     wheel(target: Target, deltaY: number, deltaX?: number): Promise<void>;
     /**
      * `press("Control+z")`, or a sequence: `press(["Escape", "Enter"])`.

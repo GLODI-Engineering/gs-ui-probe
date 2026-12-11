@@ -32,6 +32,11 @@ pnpm check-dist
 step "package.json's version and README's install pin agree"
 pnpm check-release
 
+# README's Actions, Options and exports tables are written by this generator from src/index.ts
+# and its TSDoc; --check fails, printing the difference, when README.md is behind the code.
+step "README's API tables are src/index.ts and its TSDoc"
+node scripts/gen-api-reference.mjs --check
+
 step "repository checks"
 ./scripts/check-licences.sh
 ./scripts/check-anchored-statements.sh
