@@ -6,14 +6,14 @@ true.
 ## Gates, before pushing
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
+./scripts/gates.sh                      # typecheck, unit tests, dist/ check, release names, repository checks
 pnpm exec playwright install chromium   # once, for the browser suite
-pnpm typecheck     # tsc --noEmit
-pnpm test          # vitest run -- 47 unit tests, no browser
-pnpm test:browser  # playwright test -- 20 tests, real Chromium
-pnpm build         # tsc -p tsconfig.build.json
-pnpm check-dist    # dist/ matches src/
+pnpm test:browser                       # the browser suite, real Chromium
 ```
+
+CI runs the same `scripts/gates.sh`, and the browser suite as its own job. The header of
+`scripts/gates.sh` says what it leaves to other jobs and why.
 
 `dist/` is committed, because this package is consumed straight from git rather than from a
 registry. `check-dist` is what stops a published tag from carrying a stale build: run `pnpm

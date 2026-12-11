@@ -21,9 +21,9 @@
     "LICENSE"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:browser": "playwright test",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --dir tests",
+    "test:browser": "playwright test --config playwright.config.ts",
     "build": "tsc -p tsconfig.build.json",
     "check-dist": "./scripts/check-dist-fresh.sh",
     "check-release": "./scripts/check-release-names.sh"

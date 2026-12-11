@@ -9,9 +9,10 @@ and this file is written for someone changing it.
 
 ## Authority order
 
-1. Mechanical gates: `tsc`, `vitest`, Playwright, the committed-`dist/` check.
+1. Mechanical gates: `scripts/gates.sh`, and the browser suite (`pnpm test:browser`).
 2. This file.
-3. `README.md`.
+3. **[`.agents/skills/`](.agents/skills/README.md)**: documentation, and every deletion or rename, follows [`write-documentation`](.agents/skills/write-documentation/SKILL.md); every gate, check and copied file follows [`write-a-gate`](.agents/skills/write-a-gate/SKILL.md). Both are copies of gsim-core's, checked by `check-skill-copies.sh`. Change them there first.
+4. `README.md`.
 
 ## Project boundaries — the one rule that matters
 
@@ -50,21 +51,21 @@ the version and the test runner. Do not promote it to a direct dependency.
 
 ## Required gates
 
-Run all four before pushing, never after:
+Run both before pushing, never after:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm typecheck     # tsc --noEmit, strict, no ambient type packages
-pnpm test          # 101 unit tests against the PageLike fake, no browser
-pnpm test:browser  # 132 tests driving a real Chromium against a fixture page
-pnpm check-dist    # pnpm build, then: does dist/ match what is committed?
+./scripts/gates.sh   # typecheck, unit tests, dist/ check, release names, repository checks
+pnpm test:browser    # the browser suite, a real Chromium against a fixture page
 ```
 
-CI runs exactly these on every push to `main` and every pull request, plus a
-Conventional Commits check on the pull request's subjects. The browser suite
-is its own job, after the other three: it costs a ~200 MB Chromium download
-and there is no sense paying for it to confirm a typecheck that already
-failed.
+CI's `node` job runs that same `scripts/gates.sh` on every push to `main` and
+every pull request, and `scripts/check-documented-gate-is-ci.sh` fails if a
+document or CI spells the gate any other way (gsim-core#170, rule 6). The
+browser suite is its own job, after the gate: it costs a ~200 MB Chromium
+download and there is no sense paying for it to confirm a typecheck that
+already failed. A Conventional Commits check runs on the pull request's
+subjects.
 
 `pnpm test:browser` needs the browser revision that the installed
 `@playwright/test` pins, which is a one-off:
@@ -102,7 +103,7 @@ is:
 # set package.json "version" to X.Y.Z and README's install lines to #vX.Y.Z
 # (pnpm check-release fails until they agree)
 pnpm build                       # refresh dist/ — consumers see this, not src/
-pnpm typecheck && pnpm test && pnpm check-release
+./scripts/gates.sh               # includes check-release
 git commit -am "..." && git tag vX.Y.Z && git push --follow-tags
 ```
 
