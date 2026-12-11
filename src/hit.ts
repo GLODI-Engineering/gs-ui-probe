@@ -67,23 +67,28 @@ interface PressAt {
 /**
  * Runs in the page, so it must stand alone: no closure, no imports.
  *
- * The point arrives as an offset into the box `boundingBox()` reported, with
- * that box's size, because that box is in the top page's viewport and
- * `elementFromPoint` works in the element's own frame. The two differ by the
- * frame's position and, when the frame or anything around it is transformed,
- * by a scale as well (#37): a `scale(0.5)` iframe shows a 120 px button as
- * 60 px. So the point is carried in as the same *fraction* of the element's
- * own box, which is right in either, scaled or not. A rotation or a skew is
- * only approximated: both boxes are then the bounding boxes of a turned
- * shape, and the fraction is exact at the centre and nowhere else.
+ * `elementFromPoint` works in the element's own frame, and the press point
+ * arrives in the top page's viewport. Between the two lies every enclosing
+ * iframe: its position, its border and padding, and whatever CSS transform
+ * is on it or on anything around it. A `scale(0.5)` iframe shows a 120 px
+ * button as 60 px (#37); a `rotate(90deg)` one stands it on end (#44).
+ *
+ * So each frame's map from its own viewport to the viewport around it is
+ * built as an affine `DOMMatrix` (`frameMap`), the maps are composed, and the
+ * press point is carried in through the inverse. Where the chain of frames
+ * does not reach the top page — across an origin boundary, where
+ * `frameElement` is null — there is nothing to compose, and the point is
+ * carried in as the same fraction of the element's box as of the box
+ * `boundingBox()` reported, which is exact for translations and scales only.
  *
  * Inside an iframe that is only half the question. The frame's own hit test
  * cannot see anything in the documents around it, so a cover over the iframe
  * — a modal in the top page — is invisible to it, while the press, which the
  * top page dispatches, lands on that cover (#32). So after the element's own
- * frame answers, the point is carried out through each enclosing frame and
- * every one of them is asked whether it is still the iframe there. The top
- * page is asked at the press point itself, which needs no arithmetic at all.
+ * frame answers, the point is carried out through each enclosing frame by
+ * the same maps, and every one of them is asked whether it is still the
+ * iframe there. The top page is asked at the press point itself, which needs
+ * no arithmetic at all.
  */
 function pressLandsOn(element: Element, at: PressAt): HitMiss | null {
   const name = (of: Element): string => {
@@ -111,9 +116,88 @@ function pressLandsOn(element: Element, at: PressAt): HitMiss | null {
     return scope.elementFromPoint(x, y);
   };
 
-  const rect = element.getBoundingClientRect();
-  let x = rect.left + (at.dx / at.width) * rect.width;
-  let y = rect.top + (at.dy / at.height) * rect.height;
+  // The flat-tree parent: a transform on a slot or a shadow host moves what
+  // is drawn inside it, so the walk goes through both.
+  const parentOf = (of: Element): Element | null =>
+    of.assignedSlot ?? of.parentElement ?? (of.parentNode as ShadowRoot | null)?.host ?? null;
+  // A frame's viewport into the viewport of the document around it. The
+  // linear part is the product of the transforms on the frame and on every
+  // ancestor in its document: `transform`, and the `rotate` and `scale`
+  // properties, which apply before it. Positions, `translate` and every
+  // `transform-origin` only move the result, and that translation is read
+  // off the frame's drawn box instead of being reconstructed: the transformed
+  // border box's bounding box must be `getBoundingClientRect()`. The frame's
+  // content then starts inside its border and padding. Exact for any 2D
+  // transform; a perspective is not modelled.
+  const frameMap = (frame: Element): DOMMatrix => {
+    const view = frame.ownerDocument.defaultView;
+    let linear = new DOMMatrix();
+    for (let at: Element | null = frame; at && view; at = parentOf(at)) {
+      const style = view.getComputedStyle(at);
+      // Neither has a box a transform could apply to.
+      if (style.display === "contents" || style.display === "inline") continue;
+      const own = new DOMMatrix();
+      if (style.rotate && style.rotate !== "none") {
+        const parts = style.rotate.split(/\s+/);
+        const angle = parts.pop();
+        const axes: Record<string, string> = { x: "1, 0, 0", y: "0, 1, 0", z: "0, 0, 1" };
+        const axis = parts.length === 0 ? axes.z : parts.length === 1 ? axes[parts[0]!] : parts.join(", ");
+        own.multiplySelf(new DOMMatrix(`rotate3d(${axis}, ${angle})`));
+      }
+      if (style.scale && style.scale !== "none") {
+        const [sx, sy = sx, sz = "1"] = style.scale.split(/\s+/);
+        own.multiplySelf(new DOMMatrix(`scale3d(${sx}, ${sy}, ${sz})`));
+      }
+      if (style.transform && style.transform !== "none") {
+        own.multiplySelf(new DOMMatrix(style.transform));
+      }
+      linear = own.multiply(linear);
+    }
+    const { a, b, c, d } = linear;
+    const html = frame as HTMLElement;
+    const corners = [
+      [0, 0],
+      [html.offsetWidth, 0],
+      [0, html.offsetHeight],
+      [html.offsetWidth, html.offsetHeight],
+    ];
+    const minX = Math.min(...corners.map(([u, v]) => a * u! + c * v!));
+    const minY = Math.min(...corners.map(([u, v]) => b * u! + d * v!));
+    const box = frame.getBoundingClientRect();
+    const style = view?.getComputedStyle(frame);
+    const u = frame.clientLeft + (parseFloat(style?.paddingLeft ?? "") || 0);
+    const v = frame.clientTop + (parseFloat(style?.paddingTop ?? "") || 0);
+    return new DOMMatrix([a, b, c, d, box.left - minX + a * u + c * v, box.top - minY + b * u + d * v]);
+  };
+
+  // The enclosing frames, innermost first, and whether they reach the top.
+  const frames: Element[] = [];
+  let reachesTop = !element.ownerDocument.defaultView?.frameElement;
+  for (
+    let frame = element.ownerDocument.defaultView?.frameElement ?? null;
+    frame;
+    frame = frame.ownerDocument.defaultView?.frameElement ?? null
+  ) {
+    frames.push(frame);
+    const view = frame.ownerDocument.defaultView;
+    if (view && view === view.top) reachesTop = true;
+  }
+  const maps = frames.map(frameMap);
+
+  let x: number;
+  let y: number;
+  let inward = new DOMMatrix();
+  for (const map of maps) inward = map.multiply(inward);
+  const point = reachesTop ? inward.inverse().transformPoint({ x: at.x, y: at.y }) : null;
+  if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+    x = point.x;
+    y = point.y;
+  } else {
+    // Across an origin boundary, or a frame squashed to nothing.
+    const rect = element.getBoundingClientRect();
+    x = rect.left + (at.dx / at.width) * rect.width;
+    y = rect.top + (at.dy / at.height) * rect.height;
+  }
   const found = hitIn(element, x, y);
 
   // The target or anything inside it — a button's label is the button.
@@ -128,30 +212,19 @@ function pressLandsOn(element: Element, at: PressAt): HitMiss | null {
   const inside = found !== null && element.contains(found);
   if (!inside) return missed(found, element);
 
-  // Out through the enclosing frames. `frameElement` is null across an
-  // origin boundary, where the page may not look and this check stops. The
-  // frame's content starts inside its border and padding. A transform on the
-  // frame or around it scales all of that, border and padding included, by
-  // the ratio of the box it is drawn in to its own layout size (`offsetWidth`
-  // is untransformed). In the top page none of this is needed: the press
-  // point is known exactly, and that is where the press goes.
-  for (
-    let frame = element.ownerDocument.defaultView?.frameElement ?? null;
-    frame;
-    frame = frame.ownerDocument.defaultView?.frameElement ?? null
-  ) {
+  // Out through the enclosing frames, by the same maps. The chain stops where
+  // `frameElement` is null, across an origin boundary, where the page may not
+  // look. In the top page none of this is needed: the press point is known
+  // exactly, and that is where the press goes.
+  for (const [index, frame] of frames.entries()) {
     const view = frame.ownerDocument.defaultView;
     if (view && view === view.top) {
       x = at.x;
       y = at.y;
     } else {
-      const box = frame.getBoundingClientRect();
-      const style = view?.getComputedStyle(frame);
-      const html = frame as HTMLElement;
-      const sx = html.offsetWidth > 0 ? box.width / html.offsetWidth : 1;
-      const sy = html.offsetHeight > 0 ? box.height / html.offsetHeight : 1;
-      x = box.left + (frame.clientLeft + (parseFloat(style?.paddingLeft ?? "") || 0) + x) * sx;
-      y = box.top + (frame.clientTop + (parseFloat(style?.paddingTop ?? "") || 0) + y) * sy;
+      const out = maps[index]!.transformPoint({ x, y });
+      x = out.x;
+      y = out.y;
     }
     const outer = hitIn(frame, x, y);
     // An iframe has no rendered children, so only the frame itself is a hit.
