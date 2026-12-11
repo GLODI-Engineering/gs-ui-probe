@@ -123,7 +123,7 @@ own arithmetic and it runs in under a second. Keep it browser-free — the
 speed is the point, and a fake that has to be a browser is just a worse
 browser.
 
-**`tests/browser/*.browser.ts` — a real Chromium, 132 tests.** They load
+**`tests/browser/*.browser.ts` — a real Chromium, 138 tests.** They load
 `tests/browser/fixture.html` over `file://` — a button, a canvas, a text
 input, one button in an open shadow root and one in an iframe, and a script logging every event the page receives into
 `window.__probeEvents` — and assert on what arrived. The fake can say the
@@ -149,7 +149,8 @@ the target's own tree, so a button inside a shadow root or an iframe is
 pressed when it is clear and refused, naming the cover, when it is not (#32),
 and still pressed when the hit lands in a shadow root nested in the target,
 on a slotted child, or inside a closed root (#36), and inside an iframe
-scaled by a transform, directly or one frame deeper (#37).
+scaled by a transform, directly or one frame deeper (#37), or rotated or
+skewed, pressed off-centre beside a cover or under one (#44).
 The fake's elements answer the
 hit test from a script, so they can only check *when* it is asked; whether
 the answer agrees with where Chromium delivers the press is the browser's.
