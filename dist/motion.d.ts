@@ -24,6 +24,7 @@ export declare function makeRandom(seed: number): () => number;
  * velocity (inertial panning, flick gestures) can tell.
  */
 export declare function easeInOutCubic(t: number): number;
+/** How `pathBetween` spaces, caps and bends the points of a path. */
 export interface PathOptions {
     /** Roughly how far the pointer travels between events. */
     stepPx?: number;
@@ -40,7 +41,9 @@ export interface PathOptions {
     curvePx?: number;
     random?: () => number;
 }
+/** The default distance between move events, in pixels: `ProbeOptions.stepPx`. */
 export declare const DEFAULT_STEP_PX = 24;
+/** The default cap on move events per leg: `ProbeOptions.maxSteps`. */
 export declare const DEFAULT_MAX_STEPS = 120;
 /** The points a pointer visits going from `from` to `to`. */
 export declare function pathBetween(from: Point, to: Point, options?: PathOptions): Point[];

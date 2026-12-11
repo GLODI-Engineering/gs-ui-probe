@@ -27,8 +27,12 @@ npm  install github:GLODI-Engineering/gs-ui-probe#v0.5.0
 ```
 
 `@playwright/test` >= 1.40 is a **peer** dependency: `Probe` wraps a Playwright `Page` and
-brings no browser of its own, so it uses the one your suite already installs. Nothing else is
-required at runtime.
+brings no browser of its own, so it uses the one your suite already installs
+(`pnpm exec playwright install chromium`, once, if it does not yet). Nothing else is required
+at runtime.
+
+`Probe` drives the page and does not capture it: for a screenshot, call Playwright's own
+`page.screenshot()` (or `locator.screenshot()`) after the actions that set the scene.
 
 ## Why it exists
 
@@ -88,6 +92,8 @@ start itself. An offset is added afterwards, so
 `{ anchor: "right", offset: { x: 12 } }` is 12 px past the last pixel —
 beside the element, on purpose. (Before 0.5.0 the far edges were
 `x + width` / `y + height`, and a press there reached the neighbour; #31.)
+<!-- anchored: src/geometry.ts :: const right = Math.max(box.x, box.x + box.width - 1); -->
+<!-- anchored: src/geometry.ts :: const bottom = Math.max(box.y, box.y + box.height - 1); -->
 
 ### Targets it refuses
 
@@ -158,6 +164,7 @@ cover.
 If something else is there, the probe **waits for it to clear** — polling every
 50 ms, for up to `coveredWaitMs` (default **1500 ms**) — and then refuses with
 `TargetCoveredError`, naming what the press would have reached:
+<!-- anchored: src/probe.ts :: export const COVERED_POLL_MS = 50; -->
 
 ```text
 click locator('#target-button') failed: Cannot press on locator('#target-button'): a press
@@ -235,20 +242,34 @@ try {
 
 ## Actions
 
-| | |
-|---|---|
-| `moveTo(target)` | travel there |
-| `click(target, {button, modifiers, clickCount})` | |
-| `doubleClick(target)` | a real double-click, not two clicks — a UI listening for `dblclick` never hears two independent ones |
-| `rightClick(target)` | |
-| `drag(from, to, {via, modifiers, holdMs, dropDelayMs})` | the button is released even when the destination or a waypoint turns out to be unaimable |
-| `dragBy(from, dx, dy)` | |
-| `marquee(from, to)` | rubber-band |
-| `wheel(target, deltaY, deltaX?)` | |
-| `press("Control+z")` or `press(["Escape", "Enter"])` | keys arrive as a US keyboard sends them — see **The probe types as a US keyboard** |
-| `type(text, {delayMs})` | one keystroke per character, shifted characters with Shift held — same section |
-| `withModifiers(mods, fn)` | held for the duration; every one released even if `fn` throws, and the release never replaces `fn`'s error |
-| `settle(ms?)` | |
+Every public member of `Probe`, generated from `src/probe.ts` and its TSDoc (the text your
+editor shows on hover); the options each one takes are under **Options** below.
+
+<!-- generated:probe-members (scripts/gen-api-reference.mjs) -- do not edit by hand -->
+| member | what it does |
+| --- | --- |
+| `trace` | Every action this probe has taken, in order; attached to the error of a failing one. |
+| `with(options)` | A probe like this one, with some options changed; the original is untouched. |
+| `position` | Where the pointer is, as far as this probe knows. |
+| `pointOf(target)` | Resolve a target without moving. |
+| `moveTo(target)` | Travel to `target` without pressing. |
+| `click(target, options?)` | Travel to `target` and click it, once its hit test passes. |
+| `doubleClick(target, options?)` | A real double-click, not two clicks: one `dblclick` with `detail: 2`, which a UI listening for `dblclick` hears and two independent clicks never produce. |
+| `rightClick(target)` | `click` with the right button. |
+| `drag(from, to, options?)` | Press at `from`, travel to `to`, release. |
+| `dragBy(from, dx, dy, options?)` | Drag from a target by a pixel offset. |
+| `marquee(from, to, options?)` | Rubber-band from one corner to another. |
+| `wheel(target, deltaY, deltaX?)` | Travel to `target`, then scroll the wheel by `deltaY` (and `deltaX`, default 0) pixels. |
+| `press(keys)` | `press("Control+z")`, or a sequence: `press(["Escape", "Enter"])`. |
+| `type(text, options?)` | Type `text` one keystroke at a time, as a US keyboard types it. |
+| `withModifiers(modifiers, body)` | Hold modifiers for the duration of `body`, releasing every one of them even if it throws. |
+| `settle(ms?)` | Pause, the way a person pauses between actions. |
+<!-- /generated:probe-members -->
+
+`doubleClick` is two presses with the right `clickCount`, not two clicks. `drag` releases the
+button even when the destination or a waypoint turns out to be unaimable, and `withModifiers`
+releases every modifier even if its body throws, without replacing the body's error. `press`
+and `type` send keys as a US keyboard sends them: see **The probe types as a US keyboard**.
 
 ## Options
 
@@ -266,7 +287,49 @@ new Probe(page, {
 });
 ```
 
-`probe.with({...})` returns a variant without disturbing the original.
+<!-- Each default above is the constructor's; these fail the gate when one changes:
+anchored: src/motion.ts :: export const DEFAULT_STEP_PX = 24;
+anchored: src/motion.ts :: export const DEFAULT_MAX_STEPS = 120;
+anchored: src/probe.ts :: settleMs: options.settleMs ?? 60,
+anchored: src/probe.ts :: jitterPx: options.jitterPx ?? 0,
+anchored: src/probe.ts :: curvePx: options.curvePx ?? 0,
+anchored: src/probe.ts :: seed: options.seed ?? 1,
+anchored: src/probe.ts :: typeDelayMs: options.typeDelayMs ?? 20,
+anchored: src/probe.ts :: export const DEFAULT_COVERED_WAIT_MS = 1500;
+anchored: src/probe.ts :: await this.page.waitForTimeout(options.holdMs ?? 40);
+anchored: src/probe.ts :: await this.page.waitForTimeout(options.dropDelayMs ?? 40);
+-->
+
+Every option, generated from the TSDoc of `ProbeOptions`, `ClickOptions` and `DragOptions`:
+
+<!-- generated:options (scripts/gen-api-reference.mjs) -- do not edit by hand -->
+| option | type | what it does |
+| --- | --- | --- |
+| `ProbeOptions.stepPx` | `number` | Roughly how far the pointer travels between move events. Default 24. |
+| `ProbeOptions.maxSteps` | `number` | Hard cap on move events per leg. Default 120. |
+| `ProbeOptions.settleMs` | `number` | Pause after each action, letting the app react. Default 60 ms. |
+| `ProbeOptions.jitterPx` | `number` | How far off a target the pointer may land, in pixels. Default 0. |
+| `ProbeOptions.curvePx` | `number` | Sideways wander on a drag path. Default 0. |
+| `ProbeOptions.seed` | `number` | Makes jitter and curvature reproducible. Default 1. |
+| `ProbeOptions.typeDelayMs` | `number` | Delay between keystrokes when typing. Default 20 ms. |
+| `ProbeOptions.coveredWaitMs` | `number` | How long a press waits for whatever covers its target to clear before it is refused with `TargetCoveredError`. Default 1500 ms; see `DEFAULT_COVERED_WAIT_MS` for why. `0` asks once and refuses at once. |
+| `ProbeOptions.onAction` | `(action: Action) => void` | Called with each action as it is recorded. |
+| `ClickOptions.button` | `MouseButton` | The button pressed. Default `"left"`. |
+| `ClickOptions.modifiers` | `Modifier[]` | Modifier keys held around the press, all released even if it fails. |
+| `ClickOptions.clickCount` | `number` | The `detail` the press reports. Default 1; use `doubleClick` for a real double-click. |
+| `DragOptions.button` | `MouseButton` | The button held for the drag. Default `"left"`. |
+| `DragOptions.modifiers` | `Modifier[]` | Modifier keys held from before the press until after the release. |
+| `DragOptions.via` | `Target[]` | Points the drag must pass through, in order. |
+| `DragOptions.holdMs` | `number` | Pause after pressing, before moving. Default 40 ms. |
+| `DragOptions.dropDelayMs` | `number` | Pause before releasing, so a drop target can register the hover. Default 40 ms. |
+<!-- /generated:options -->
+
+`probe.with({...})` returns a variant with some options changed, without disturbing the
+original. The variant is a new probe: it starts its own empty `trace`, restarts the seeded
+random stream from `seed`, and does not inherit `onAction`, so pass that again if the variant
+should report too.
+<!-- anchored: src/probe.ts :: return new Probe(this.page, { ...this.options, ...options }); -->
+<!-- anchored: src/probe.ts :: private readonly options: Required<Omit<ProbeOptions, "onAction">>; -->
 
 **On jitter.** Raise it to find hit targets that are smaller than they look.
 Keep it well below the real tolerance of what you are aiming at, or you are
@@ -341,14 +404,56 @@ what the probe did:
 | `error.probeAction` | on a failure: the `action`, the `trace` as it was, and the `originalMessage` |
 | `onAction` option | a callback per action, for streaming into your own reporter |
 
+## Everything the package exports
+
 Besides `Probe`, the package exports the pieces it is built from, so a caller can aim and
-measure without going through an action: `anchorPoint` and `resolveTarget` (where a target
-actually is), `pathBetween` with `easeInOutCubic` and `jitter` (the motion a drag would take),
-`distance`, `describeTarget`, `describeAction`, `isAimableBox` (would this box be aimed at or
-refused?), `isTracedError` (did this error come out of an action?), the two errors a target
-that cannot be aimed at throws — `TargetNotVisibleError` and `TargetHasNoAreaError`, which
-extends it — and `TargetCoveredError`, for a target that can be aimed at but that a press would
-miss, with `DEFAULT_COVERED_WAIT_MS`.
+measure without going through an action. The table is generated from `src/index.ts` and the
+TSDoc on each symbol; `node scripts/gen-api-reference.mjs` rewrites it, and the gate fails
+when it is behind.
+
+<!-- generated:exports (scripts/gen-api-reference.mjs) -- do not edit by hand -->
+| export | kind | what it is |
+| --- | --- | --- |
+| `Probe` | class | Drives a page the way a person does: travels to each target, then presses, drags or types. |
+| `Trace` | class | The actions a probe took, in order, with a readable `format()`; `probe.trace` is one. |
+| `TargetCoveredError` | error class | A press would land on something other than the target, and still did once the wait for it to clear ran out. |
+| `TargetHasNoAreaError` | error class | A target whose box exists but encloses no pixel, so aiming at it would hit something else. |
+| `TargetNotVisibleError` | error class | A target the page has no box for at all, so there is nothing to aim at. |
+| `anchorPoint` | function | The point an anchor names within a box. |
+| `describeAction` | function | One action as a line of the trace, such as `drag (120, 80) -> (320, 80)`. |
+| `describeTarget` | function | Describe a target for a trace line, without touching the page. |
+| `distance` | function | The straight-line distance between two points, in pixels. |
+| `easeInOutCubic` | function | Ease-in-out. A real hand accelerates away from rest and slows into the target; linear interpolation does neither, and UI that measures pointer velocity (inertial panning, flick gestures) can tell. |
+| `isAimableBox` | function | Whether a box is one this library will aim at — the rule documented on `TargetHasNoAreaError`. |
+| `isPoint` | function | Whether a target is a plain point (numeric `x` and `y`, no `boundingBox`). |
+| `isTracedError` | function | Whether an error came out of an action, and so carries its trace. |
+| `jitter` | function | `point` nudged by up to `radius` px, deterministically. |
+| `makeRandom` | function | Deterministic, seeded, and good enough for jitter. Mulberry32. |
+| `pathBetween` | function | The points a pointer visits going from `from` to `to`. |
+| `resolveTarget` | function | Resolve a target to a viewport coordinate. |
+| `DEFAULT_COVERED_WAIT_MS` | constant | How long a press waits for a cover over its target to clear, by default. |
+| `DEFAULT_MAX_STEPS` | constant | The default cap on move events per leg: `ProbeOptions.maxSteps`. |
+| `DEFAULT_STEP_PX` | constant | The default distance between move events, in pixels: `ProbeOptions.stepPx`. |
+| `ActionFailure` | interface | The context an action's failure carries, besides whatever the error said. |
+| `AnchoredTarget` | interface | An element, a point of its box to aim at, and an offset added after. |
+| `BoxLike` | interface | An element's box in page pixels, as Playwright's `boundingBox()` reports it. |
+| `ClickOptions` | interface | How `click` presses. `doubleClick` reads only `modifiers`. |
+| `DragOptions` | interface | How `drag`, `dragBy` and `marquee` press, hold and release. |
+| `HasBoundingBox` | interface | Anything with a `boundingBox()` — a Playwright Locator satisfies this. |
+| `HitMiss` | interface | What a hit test reports when a press would not reach the target. |
+| `HitTestable` | interface | A target that can run a function in the page against its own element. |
+| `PageLike` | interface | The slice of Playwright's `Page` this library actually uses. |
+| `PathOptions` | interface | How `pathBetween` spaces, caps and bends the points of a path. |
+| `Point` | interface | A position in page pixels. |
+| `ProbeOptions` | interface | How a `Probe` moves, pauses and types; every field is optional. |
+| `RecordedAction` | interface | An action with when it started, how long it took and, if it threw, why. |
+| `Action` | type | One recorded action, as `onAction` receives it and `trace.actions` holds it. |
+| `Anchor` | type | Which part of an element's box to aim at. |
+| `Modifier` | type | A modifier key held around a press: see `Probe.withModifiers`. |
+| `MouseButton` | type | A mouse button, as Playwright names it. |
+| `Target` | type | Anything you can aim at: an element, an anchored element, a fixed point, or a function that works one out when the action runs. |
+| `TracedError` | type | An error that has come out of `Trace.record`, carrying its context. |
+<!-- /generated:exports -->
 
 ## Testing it
 
@@ -399,7 +504,8 @@ that picture, so every keystroke is one a US keyboard produces:
   keydown, `Z` with `shiftKey: true`, then the `Shift` keyup. `type()` does
   the same for every `A`–`Z` in its text.
 - **So is every symbol a US keyboard shifts** (#40):
-  `` ~ ! @ # $ % ^ & * ( ) _ + { } | : " < > ? ``. `press("!")` arrives as
+  `` ~ ! @ # $ % ^ & * ( ) _ + { } | : " < > ? ``.
+  <!-- anchored: src/probe.ts :: const US_SHIFTED_SYMBOLS = '~!@#$%^&*()_+{}|:"<>?'; --> `press("!")` arrives as
   `Shift`, `!` (`code: "Digit1"`, `shiftKey: true`), `Shift` up, and the field
   receives `!`; `type()` does the same for each of them. In a chord too:
   `press("Control+!")` is sent as `"Control+Shift+!"`, which is Ctrl+! on a
@@ -429,12 +535,14 @@ than a registry. A `prepare` script would make every consumer — and every CI
 runner — clone the repository and run a full install with a TypeScript
 toolchain just to get the build; shipping the output avoids all of it.
 
-So a change is two steps, and the first is easy to forget:
+So a release is three steps, and the second is easy to forget:
 
 ```bash
-pnpm build          # refresh dist/ — the consumer sees this, not src/
+# 1. set package.json "version" to X.Y.Z and README's install lines to #vX.Y.Z
+#    (the gate's release-names check fails until they agree)
+pnpm build          # 2. refresh dist/ — the consumer sees this, not src/
 ./scripts/gates.sh && pnpm test:browser
-git commit -am "..." && git tag vX.Y.Z && git push --follow-tags
+git commit -am "..." && git tag vX.Y.Z && git push --follow-tags   # 3. tag it
 ```
 
 Then bump the tag in whatever depends on it.

@@ -39,6 +39,7 @@ export function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 }
 
+/** How `pathBetween` spaces, caps and bends the points of a path. */
 export interface PathOptions {
   /** Roughly how far the pointer travels between events. */
   stepPx?: number;
@@ -56,7 +57,9 @@ export interface PathOptions {
   random?: () => number;
 }
 
+/** The default distance between move events, in pixels: `ProbeOptions.stepPx`. */
 export const DEFAULT_STEP_PX = 24;
+/** The default cap on move events per leg: `ProbeOptions.maxSteps`. */
 export const DEFAULT_MAX_STEPS = 120;
 
 function interpolate(

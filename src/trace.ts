@@ -7,6 +7,7 @@
  * than re-running with a video and watching.
  */
 
+/** One recorded action, as `onAction` receives it and `trace.actions` holds it. */
 export type Action =
   /** `px` is the distance travelled, absent when the target never resolved (#22). */
   | { kind: "move"; to: string; px?: number }
@@ -18,6 +19,7 @@ export type Action =
   | { kind: "type"; text: string }
   | { kind: "note"; text: string };
 
+/** An action with when it started, how long it took and, if it threw, why. */
 export interface RecordedAction {
   action: Action;
   at: number;
@@ -25,6 +27,7 @@ export interface RecordedAction {
   failed?: string;
 }
 
+/** One action as a line of the trace, such as `drag (120, 80) -> (320, 80)`. */
 export function describeAction(action: Action): string {
   switch (action.kind) {
     case "move":
@@ -151,6 +154,7 @@ function traced(thrown: unknown, action: Action, trace: string): unknown {
   return wrapper;
 }
 
+/** The actions a probe took, in order, with a readable `format()`; `probe.trace` is one. */
 export class Trace {
   readonly actions: RecordedAction[] = [];
   private readonly onAction: ((action: Action) => void) | undefined;

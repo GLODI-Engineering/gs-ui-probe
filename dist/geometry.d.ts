@@ -8,12 +8,14 @@
  * only accepts locators pushes all of that back onto the caller as
  * hand-rolled `boundingBox()` arithmetic, which is where the bugs live.
  */
+/** A position in page pixels. */
 export interface Point {
     x: number;
     y: number;
 }
 /** Which part of an element's box to aim at. */
 export type Anchor = "center" | "top" | "bottom" | "left" | "right" | "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
+/** An element's box in page pixels, as Playwright's `boundingBox()` reports it. */
 export interface BoxLike {
     x: number;
     y: number;
@@ -24,6 +26,7 @@ export interface BoxLike {
 export interface HasBoundingBox {
     boundingBox(): Promise<BoxLike | null>;
 }
+/** An element, a point of its box to aim at, and an offset added after. */
 export interface AnchoredTarget {
     element: HasBoundingBox;
     /** Defaults to "center". */
@@ -42,6 +45,7 @@ export interface AnchoredTarget {
  * — so resolving every target up front would be wrong.
  */
 export type Target = HasBoundingBox | AnchoredTarget | Point | (() => Point | Promise<Point>);
+/** Whether a target is a plain point (numeric `x` and `y`, no `boundingBox`). */
 export declare function isPoint(value: unknown): value is Point;
 /**
  * The point an anchor names within a box.
@@ -166,5 +170,6 @@ export interface Aim {
 export declare function resolveAim(target: Target, label?: string): Promise<Aim>;
 /** Describe a target for a trace line, without touching the page. */
 export declare function describeTarget(target: Target, fallback?: string): string;
+/** The straight-line distance between two points, in pixels. */
 export declare function distance(a: Point, b: Point): number;
 //# sourceMappingURL=geometry.d.ts.map

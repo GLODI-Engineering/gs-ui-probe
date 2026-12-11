@@ -8,6 +8,7 @@
  * only accepts locators pushes all of that back onto the caller as
  * hand-rolled `boundingBox()` arithmetic, which is where the bugs live.
  */
+/** Whether a target is a plain point (numeric `x` and `y`, no `boundingBox`). */
 export function isPoint(value) {
     return (typeof value === "object" &&
         value !== null &&
@@ -251,6 +252,7 @@ export function describeTarget(target, fallback = "point") {
     }
     return fallback;
 }
+/** The straight-line distance between two points, in pixels. */
 export function distance(a, b) {
     return Math.hypot(b.x - a.x, b.y - a.y);
 }

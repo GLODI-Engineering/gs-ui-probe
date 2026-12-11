@@ -11,9 +11,10 @@ concurrency:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # The three browser-free gates from `package.json`, in the order a failure is
-  # cheapest to read: types, then behaviour, then the build that produces what
-  # consumers actually load. The browser-backed suite is the job below.
+  # The browser-free gate, `scripts/gates.sh`: types, then behaviour, then the
+  # build that produces what consumers actually load, then the release names,
+  # the generated API reference and the repository checks. The browser-backed
+  # suite is the job below.
   #
   # `ubuntu-latest` only. macOS and Windows runners are not to be added here:
   # nothing in this package is platform-specific — it drives a browser through
@@ -43,7 +44,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # The documented gate: typecheck, unit tests, the committed-dist/ check,
-      # the release-names check and the repository checks, in that order. The
+      # the release-names check, the API-reference check and the repository
+      # checks, in that order. The
       # same file AGENTS.md, README.md and CONTRIBUTING.md name (gsim-core#170,
       # rule 6), which check-documented-gate-is-ci.sh holds this step to.
       - name: the gate

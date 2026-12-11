@@ -28,7 +28,14 @@ import { Trace } from "./trace.js";
 export const DEFAULT_COVERED_WAIT_MS = 1500;
 /** How often a covered target is asked again while waiting. */
 export const COVERED_POLL_MS = 50;
+/**
+ * Drives a page the way a person does: travels to each target, then presses, drags or types.
+ *
+ * Wraps a Playwright `Page` (anything satisfying `PageLike`). Every action is recorded on
+ * `trace`, and a failing action throws its own error with that history attached.
+ */
 export class Probe {
+    /** Every action this probe has taken, in order; attached to the error of a failing one. */
     trace;
     page;
     options;
@@ -49,7 +56,12 @@ export class Probe {
         this.random = makeRandom(this.options.seed);
         this.trace = new Trace(options.onAction);
     }
-    /** A probe like this one, with some options changed. */
+    /**
+     * A probe like this one, with some options changed; the original is untouched.
+     *
+     * The variant starts its own, empty `trace`, restarts the seeded random stream from `seed`,
+     * and does not inherit `onAction`: pass it again if the variant should report too.
+     */
     with(options) {
         return new Probe(this.page, { ...this.options, ...options });
     }
@@ -81,6 +93,7 @@ export class Probe {
             return aim;
         });
     }
+    /** Travel to `target` and click it, once its hit test passes. */
     async click(target, options = {}) {
         const button = options.button;
         await this.trace.record({ kind: "click", to: describeTarget(target), ...(button ? { button } : {}) }, async () => {
@@ -98,6 +111,10 @@ export class Probe {
             await this.settle();
         });
     }
+    /**
+     * A real double-click, not two clicks: one `dblclick` with `detail: 2`, which a UI listening
+     * for `dblclick` hears and two independent clicks never produce.
+     */
     async doubleClick(target, options = {}) {
         await this.trace.record({ kind: "doubleClick", to: describeTarget(target) }, async () => {
             await this.reachToPress(target);
@@ -112,6 +129,7 @@ export class Probe {
             await this.settle();
         });
     }
+    /** `click` with the right button. */
     async rightClick(target) {
         await this.click(target, { button: "right" });
     }
@@ -179,6 +197,7 @@ export class Probe {
     async marquee(from, to, options = {}) {
         await this.drag(from, to, options);
     }
+    /** Travel to `target`, then scroll the wheel by `deltaY` (and `deltaX`, default 0) pixels. */
     async wheel(target, deltaY, deltaX = 0) {
         await this.trace.record({ kind: "wheel", to: describeTarget(target), px: deltaY }, async () => {
             await this.travel(await resolveTarget(target));

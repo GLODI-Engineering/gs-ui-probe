@@ -6,6 +6,7 @@
  * like it did, and a trace is the cheapest way to answer it — far cheaper
  * than re-running with a video and watching.
  */
+/** One action as a line of the trace, such as `drag (120, 80) -> (320, 80)`. */
 export function describeAction(action) {
     switch (action.kind) {
         case "move":
@@ -103,6 +104,7 @@ function traced(thrown, action, trace) {
     Object.defineProperty(wrapper, "probeAction", carry);
     return wrapper;
 }
+/** The actions a probe took, in order, with a readable `format()`; `probe.trace` is one. */
 export class Trace {
     actions = [];
     onAction;

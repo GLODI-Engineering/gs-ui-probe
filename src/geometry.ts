@@ -9,6 +9,7 @@
  * hand-rolled `boundingBox()` arithmetic, which is where the bugs live.
  */
 
+/** A position in page pixels. */
 export interface Point {
   x: number;
   y: number;
@@ -26,6 +27,7 @@ export type Anchor =
   | "bottomLeft"
   | "bottomRight";
 
+/** An element's box in page pixels, as Playwright's `boundingBox()` reports it. */
 export interface BoxLike {
   x: number;
   y: number;
@@ -38,6 +40,7 @@ export interface HasBoundingBox {
   boundingBox(): Promise<BoxLike | null>;
 }
 
+/** An element, a point of its box to aim at, and an offset added after. */
 export interface AnchoredTarget {
   element: HasBoundingBox;
   /** Defaults to "center". */
@@ -62,6 +65,7 @@ export type Target =
   | Point
   | (() => Point | Promise<Point>);
 
+/** Whether a target is a plain point (numeric `x` and `y`, no `boundingBox`). */
 export function isPoint(value: unknown): value is Point {
   return (
     typeof value === "object" &&
@@ -332,6 +336,7 @@ export function describeTarget(target: Target, fallback = "point"): string {
   return fallback;
 }
 
+/** The straight-line distance between two points, in pixels. */
 export function distance(a: Point, b: Point): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }

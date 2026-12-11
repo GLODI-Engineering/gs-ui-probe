@@ -7,7 +7,7 @@ true.
 
 ```sh
 pnpm install --frozen-lockfile
-./scripts/gates.sh                      # typecheck, unit tests, dist/ check, release names, repository checks
+./scripts/gates.sh                      # typecheck, unit tests, dist/ check, release names, API reference, repository checks
 pnpm exec playwright install chromium   # once, for the browser suite
 pnpm test:browser                       # the browser suite, real Chromium
 ```

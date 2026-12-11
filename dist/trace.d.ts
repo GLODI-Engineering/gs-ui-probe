@@ -6,6 +6,7 @@
  * like it did, and a trace is the cheapest way to answer it — far cheaper
  * than re-running with a video and watching.
  */
+/** One recorded action, as `onAction` receives it and `trace.actions` holds it. */
 export type Action = 
 /** `px` is the distance travelled, absent when the target never resolved (#22). */
 {
@@ -37,12 +38,14 @@ export type Action =
     kind: "note";
     text: string;
 };
+/** An action with when it started, how long it took and, if it threw, why. */
 export interface RecordedAction {
     action: Action;
     at: number;
     durationMs: number;
     failed?: string;
 }
+/** One action as a line of the trace, such as `drag (120, 80) -> (320, 80)`. */
 export declare function describeAction(action: Action): string;
 /**
  * The context an action's failure carries, besides whatever the error said.
@@ -71,6 +74,7 @@ export type TracedError<E extends Error = Error> = E & {
 };
 /** Whether an error came out of an action, and so carries its trace. */
 export declare function isTracedError(value: unknown): value is TracedError;
+/** The actions a probe took, in order, with a readable `format()`; `probe.trace` is one. */
 export declare class Trace {
     readonly actions: RecordedAction[];
     private readonly onAction;
