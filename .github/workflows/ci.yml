@@ -42,25 +42,12 @@ jobs:
       # something other than what a consumer installing from git will get.
       - run: pnpm install --frozen-lockfile
 
-      - name: typecheck
-        run: pnpm typecheck
-
-      - name: test
-        run: pnpm test
-
-      # `pnpm build` is run by the check below, which then fails if the result
-      # differs from the committed `dist/`. That directory is the artefact
-      # consumers load — they install this package from git, so nothing rebuilds
-      # it for them — and a commit that edits `src/` without refreshing it ships
-      # the previous behaviour while the repository looks correct.
-      - name: build, and verify the committed dist/ matches it
-        run: pnpm check-dist
-
-      # The tag, package.json's version and README's install lines must name the
-      # same release: consumers pin a tag, and v0.4.2/v0.4.3 shipped a manifest
-      # saying 0.4.1 (#34).
-      - name: package.json's version and README's install pin agree
-        run: pnpm check-release
+      # The documented gate: typecheck, unit tests, the committed-dist/ check,
+      # the release-names check and the repository checks, in that order. The
+      # same file AGENTS.md, README.md and CONTRIBUTING.md name (gsim-core#170,
+      # rule 6), which check-documented-gate-is-ci.sh holds this step to.
+      - name: the gate
+        run: ./scripts/gates.sh
 
   # ---------------------------------------------------------------------------
   # The browser-backed suite: `tests/browser/`, driving a real Chromium against
@@ -132,6 +119,21 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # The files copied byte for byte from gsim-core still match it (owner's
+  # decision on gsim-core#158 and #170). check-skill-copies.sh fetches
+  # gsim-core's copies, which is why it is here and not in scripts/gates.sh;
+  # the other two also run in the gate.
+  # ---------------------------------------------------------------------------
+  shared-files-match-gsim-core:
+    name: The files copied from gsim-core match it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/check-skill-copies.sh
+      - run: ./scripts/check-advertised-gates-tracked.sh
+      - run: ./scripts/check-anchored-statements.sh
 
   # ---------------------------------------------------------------------------
   # Conventional Commits, matching the sibling repositories. Pull requests only:

@@ -352,9 +352,8 @@ miss, with `DEFAULT_COVERED_WAIT_MS`.
 Two suites, for two different questions.
 
 ```sh
-pnpm typecheck
-pnpm test            # 84 unit tests against a recording fake, no browser
-pnpm test:browser    # 40 tests driving a real Chromium
+./scripts/gates.sh   # typecheck, the unit tests against a recording fake, and the repository checks
+pnpm test:browser    # the tests driving a real Chromium
 ```
 
 `PageLike` is the handful of methods this library actually uses, so a fake
@@ -431,7 +430,7 @@ So a change is two steps, and the first is easy to forget:
 
 ```bash
 pnpm build          # refresh dist/ — the consumer sees this, not src/
-pnpm typecheck && pnpm test && pnpm test:browser
+./scripts/gates.sh && pnpm test:browser
 git commit -am "..." && git tag vX.Y.Z && git push --follow-tags
 ```
 
